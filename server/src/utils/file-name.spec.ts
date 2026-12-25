@@ -6,6 +6,11 @@ describe('file name', () => {
     expect(toFileName(name)).toBe(name);
   });
 
+  it('should keep the extension', () => {
+    expect(toFileName('NUL.jpg')).toBe('_NUL.jpg');
+    expect(toFileName('Sunset: 1?.jpg')).toBe('Sunset_ 1_.jpg');
+  });
+
   it.each(['..', '.', 'a/b', String.raw`a\b`, 'a:b', 'what?', 'con', 'NUL.jpg', 'dot.', 'space '])(
     'should refuse %s',
     (name) => {

@@ -95,8 +95,12 @@ const setup = async () => {
     await ctx.get(FolderRepository).syncLibrary(libraryId);
     return asset;
   };
-  const find = async (name: string) => {
+  const getOwn = async () => {
     const folders = await sut.getAll(auth);
+    return folders.filter(({ owner }) => owner.id === user.id);
+  };
+  const find = async (name: string) => {
+    const folders = await getOwn();
     return folders.find((folder) => folder.name === name)!;
   };
   const read = (id: string) => database.selectFrom('asset').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
@@ -107,8 +111,10 @@ const setup = async () => {
     expect(asset.checksum).toEqual(ctx.get(CryptoRepository).hashSha1(`path:${expected}`));
     expect(existsSync(expected)).toBe(true);
   };
-  return { sut, ctx, auth, user, library, libraryId, newPhoto, find, read, expectPhoto };
+  return { sut, ctx, auth, user, library, libraryId, newPhoto, getOwn, find, read, expectPhoto };
 };
+
+const refuse = () => Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' }));
 
 const makeReadOnly = () => {
   const file = join(root, 'policy.json');
@@ -132,7 +138,7 @@ describe(FolderService.name, () => {
   });
 
   it('should rename a folder with everything in it, and keep every photo the same photo', async () => {
-    const { sut, ctx, auth, library, newPhoto, find, expectPhoto } = await setup();
+    const { sut, ctx, auth, library, libraryId, newPhoto, getOwn, find, expectPhoto } = await setup();
     const one = await newPhoto('Goa/one.jpg', { sidecar: true });
     const two = await newPhoto('Goa/Beach/two.jpg');
     const similar = await newPhoto('Goa 2/three.jpg');
@@ -152,8 +158,8 @@ describe(FolderService.name, () => {
       .executeTakeFirstOrThrow();
     expect(sidecar.path).toBe(join(library, 'Goa 2024/one.jpg.xmp'));
 
-    await ctx.get(FolderRepository).syncLibrary((await ctx.get(LibraryRepository).getAll())[0].id);
-    const folders = await sut.getAll(auth);
+    await ctx.get(FolderRepository).syncLibrary(libraryId);
+    const folders = await getOwn();
     expect(folders.map(({ name }) => name).toSorted()).toEqual(['Beach', 'Goa 2', 'Goa 2024', 'Photos']);
   });
 
@@ -191,7 +197,6 @@ describe(FolderService.name, () => {
     await newPhoto('Paris/two.jpg');
     const [goa, paris] = [await find('Goa'), await find('Paris')];
     const storage = ctx.get(StorageRepository);
-    const refuse = () => Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' }));
 
     vi.spyOn(storage, 'rename').mockImplementationOnce(refuse);
     await expect(sut.update(auth, goa.id, { name: 'New' })).rejects.toThrow('Another program');

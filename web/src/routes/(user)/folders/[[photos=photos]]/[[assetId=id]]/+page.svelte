@@ -14,10 +14,10 @@
   import { getFoldersQuery } from '#lib/queries/folder.query.ts';
   import { Route } from '#lib/route.ts';
   import { getAssetBulkActions } from '#lib/services/asset.service.ts';
-  import { getFolderActions } from '#lib/services/folder.service.ts';
+  import { getFolderActions, moveAssetsToFolder } from '#lib/services/folder.service.ts';
   import { countFolderAssets, getChildFolders, getFolderParents } from '#lib/utils/folder-utils.ts';
-  import { ActionButton, CommandPaletteDefaultProvider, Heading, Text } from '@immich/ui';
-  import { mdiDotsVertical } from '@mdi/js';
+  import { ActionButton, CommandPaletteDefaultProvider, Heading, IconButton, Text } from '@immich/ui';
+  import { mdiDotsVertical, mdiFolderMoveOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
   import FolderGrid from './FolderGrid.svelte';
@@ -39,18 +39,18 @@
   const shared = $derived(children.filter(({ isShared }) => isShared));
   const managed = $derived(children.filter(({ isShared, owner }) => !isShared && owner.id !== authManager.user.id));
 
+  const onMoveAssets = async () => {
+    const ids = assetMultiSelectManager.ownedAssets.map(({ id }) => id);
+    if (await moveAssetsToFolder(ids)) {
+      timelineManager.removeAssets(ids);
+      assetMultiSelectManager.clear();
+    }
+  };
+
   let timelineManager = $state<TimelineManager>() as TimelineManager;
   const options = $derived({ folderId: folder?.id });
 
-  const {
-    Create,
-    Upload,
-    Share,
-    Timeline: ShowInTimeline,
-    Rename,
-    Delete,
-    Leave,
-  } = $derived(getFolderActions($t, folder));
+  const { Create, Upload, UploadPhotos, Connect, Share, Timeline: ShowInTimeline, Rename, Move, Delete, Leave } = $derived(getFolderActions($t, folder));
 </script>
 
 {#snippet section(title: string, items: typeof folders)}
@@ -64,7 +64,7 @@
 
 <UserPageLayout
   title={folder?.name ?? data.meta.title}
-  actions={[Share, ShowInTimeline, Upload, Create, Rename, Delete, Leave]}
+  actions={[Share, ShowInTimeline, UploadPhotos, Upload, Create, Connect, Rename, Move, Delete, Leave]}
 >
   {#if folder}
     <nav aria-label={$t('folders')} class="mb-4 flex flex-wrap items-center gap-1 text-sm">
@@ -76,6 +76,9 @@
       <span aria-hidden="true">/</span>
       <Text size="small" fontWeight="medium">{folder.name}</Text>
     </nav>
+    {#if folder.isReadOnly && folder.canManage}
+      <Text size="small" color="muted" class="mb-4">{$t('folder_read_only')}</Text>
+    {/if}
     {#if children.length > 0}
       <div class="mb-6"><FolderGrid {folders} items={children} /></div>
     {/if}
@@ -107,6 +110,16 @@
       <CommandPaletteDefaultProvider name={$t('assets')} actions={Object.values(Actions)} />
       <SelectAllAction {timelineManager} assetInteraction={assetMultiSelectManager} />
       <ActionButton action={Actions.AddToAlbum} />
+      {#if folder && !folder.isReadOnly && assetMultiSelectManager.ownedAssets.length > 0}
+        <IconButton
+          icon={mdiFolderMoveOutline}
+          shape="round"
+          color="secondary"
+          variant="ghost"
+          aria-label={$t('folder_move_photos')}
+          onclick={onMoveAssets}
+        />
+      {/if}
       <ButtonContextMenu icon={mdiDotsVertical} title={$t('menu')}>
         {#if !folder || folder.permissions.canDownload}
           <DownloadAction menuItem />

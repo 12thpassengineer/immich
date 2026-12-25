@@ -220,10 +220,12 @@ export class FolderService extends BaseService {
       await this.moveAsset(asset, { path, name, libraryId, folderId: folder.id });
     }
 
-    if (failed.length > 0) {
-      const more = failed.length > 5 ? `, and ${failed.length - 5} more` : '';
-      throw new BadRequestException(`Not moved: ${failed.slice(0, 5).join(', ')}${more}`);
+    if (failed.length === 0) {
+      return;
     }
+
+    const more = failed.length > 5 ? `, and ${failed.length - 5} more` : '';
+    throw new BadRequestException(`Not moved: ${failed.slice(0, 5).join(', ')}${more}`);
   }
 
   private async moveAsset(

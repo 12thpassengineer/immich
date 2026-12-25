@@ -1,5 +1,7 @@
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+import FolderConnectModal from '#lib/modals/FolderConnectModal.svelte';
 import FolderNameModal from '#lib/modals/FolderNameModal.svelte';
+import FolderPickerModal from '#lib/modals/FolderPickerModal.svelte';
 import FolderShareModal from '#lib/modals/FolderShareModal.svelte';
 import { executeMutation, queryClient } from '#lib/queries/client.ts';
 import {
@@ -12,40 +14,69 @@ import {
   updateFolderMutation,
 } from '#lib/queries/folder.query.ts';
 import { Route } from '#lib/route.ts';
-import { fileUploadHandler } from '#lib/utils/file-uploader.ts';
-import { groupByDirectory } from '#lib/utils/folder-utils.ts';
+import { fileUploadHandler, openFilePicker } from '#lib/utils/file-uploader.ts';
+import { getFolderParents, groupByDirectory } from '#lib/utils/folder-utils.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
 import type { FolderResponseDto } from '@immich/sdk';
 import { modalManager, type ActionItem } from '@immich/ui';
 import {
   mdiExitToApp,
+  mdiFolderMoveOutline,
   mdiFolderPlusOutline,
+  mdiFolderSyncOutline,
   mdiFolderUploadOutline,
   mdiImageMultipleOutline,
   mdiImageOffOutline,
   mdiRenameOutline,
   mdiShareVariantOutline,
   mdiTrashCanOutline,
+  mdiUploadOutline,
 } from '@mdi/js';
 import type { MessageFormatter } from 'svelte-i18n';
 import { goto } from '$app/navigation';
+import { uploadManager } from '#lib/managers/upload-manager.svelte.ts';
 
 export const getFolderActions = ($t: MessageFormatter, folder?: FolderResponseDto) => {
-  const isOwnUpload = !!folder && !folder.isExternal && folder.owner.id === authManager.user.id;
-  const canAddFolders = !folder || (!folder.isExternal && folder.permissions.canAdd);
+  const isOwner = !!folder && folder.owner.id === authManager.user.id;
+  const canChange =
+    !!folder &&
+    !folder.isReadOnly &&
+    (folder.isExternal ? !!folder.parentId && (isOwner || folder.permissions.canEdit) : isOwner);
+  const canAdd = !!folder && folder.permissions.canAdd;
 
   const Create: ActionItem = {
     title: $t('folder_new'),
     icon: mdiFolderPlusOutline,
-    $if: () => canAddFolders,
+    $if: () => !folder || canAdd,
     onAction: () => handleCreate(folder),
   };
 
   const Upload: ActionItem = {
     title: $t('folder_upload'),
     icon: mdiFolderUploadOutline,
-    $if: () => canAddFolders,
+    $if: () => !folder || canAdd,
     onAction: () => pickFolder(folder),
+  };
+
+  const UploadPhotos: ActionItem = {
+    title: $t('folder_upload_photos'),
+    icon: mdiUploadOutline,
+    $if: () => canAdd,
+    onAction: () => uploadPhotos(folder!),
+  };
+
+  const Connect: ActionItem = {
+    title: $t('folder_connect'),
+    icon: mdiFolderSyncOutline,
+    $if: () => !folder && authManager.user.isAdmin,
+    onAction: () => modalManager.show(FolderConnectModal, {}),
+  };
+
+  const Move: ActionItem = {
+    title: $t('folder_move'),
+    icon: mdiFolderMoveOutline,
+    $if: () => canChange,
+    onAction: () => handleMove(folder!),
   };
 
   const Share: ActionItem = {
@@ -68,14 +99,14 @@ export const getFolderActions = ($t: MessageFormatter, folder?: FolderResponseDt
   const Rename: ActionItem = {
     title: $t('folder_rename'),
     icon: mdiRenameOutline,
-    $if: () => isOwnUpload,
+    $if: () => canChange,
     onAction: () => handleRename(folder!),
   };
 
   const Delete: ActionItem = {
     title: $t('folder_delete'),
     icon: mdiTrashCanOutline,
-    $if: () => isOwnUpload,
+    $if: () => canChange,
     onAction: () => handleDelete(folder!),
   };
 
@@ -89,7 +120,7 @@ export const getFolderActions = ($t: MessageFormatter, folder?: FolderResponseDt
       }),
   };
 
-  return { Create, Upload, Share, Timeline, Rename, Delete, Leave };
+  return { Create, Upload, UploadPhotos, Connect, Share, Timeline, Rename, Move, Delete, Leave };
 };
 
 const handleCreate = async (parent?: FolderResponseDto) => {
@@ -112,9 +143,54 @@ const handleRename = async (folder: FolderResponseDto) => {
 const handleDelete = async (folder: FolderResponseDto) => {
   const $t = await getFormatter();
   await executeMutation(deleteFolderMutation, [{ id: folder.id }], {
-    confirm: { prompt: $t('folder_delete_confirmation', { values: { name: folder.name } }) },
+    confirm: {
+      prompt: folder.isExternal
+        ? $t('folder_delete_external_confirmation', { values: { name: folder.name } })
+        : $t('folder_delete_confirmation', { values: { name: folder.name } }),
+    },
     onSuccess: () => void goto(Route.folders(folder.parentId ? { id: folder.parentId } : undefined)),
   });
+};
+
+const handleMove = async (folder: FolderResponseDto) => {
+  const $t = await getFormatter();
+  const folders = await queryClient.query(getFoldersQuery());
+  const isAllowed = (target: FolderResponseDto) =>
+    target.id !== folder.parentId &&
+    target.owner.id === folder.owner.id &&
+    target.isExternal === folder.isExternal &&
+    !target.isReadOnly &&
+    ![target, ...getFolderParents(folders, target)].some(({ id }) => id === folder.id);
+  const target = (await modalManager.show(FolderPickerModal, {
+    title: $t('folder_move_title', { values: { name: folder.name } }),
+    isAllowed,
+  })) as FolderResponseDto | undefined;
+  if (target) {
+    await executeMutation(updateFolderMutation, [{ id: folder.id, folderUpdateDto: { parentId: target.id } }]);
+  }
+};
+
+export const moveAssetsToFolder = async (assetIds: string[]) => {
+  const $t = await getFormatter();
+  const target = (await modalManager.show(FolderPickerModal, {
+    title: $t('folder_move_photos_title', { values: { count: assetIds.length } }),
+    isAllowed: (folder) => folder.owner.id === authManager.user.id && !folder.isReadOnly,
+  })) as FolderResponseDto | undefined;
+  if (!target) {
+    return false;
+  }
+  const variables = [{ id: target.id, bulkIdsDto: { ids: assetIds } }] as const;
+  let isMoved = false;
+  await executeMutation(addAssetsToFolderMutation, [...variables], { onSuccess: () => void (isMoved = true) });
+  return isMoved;
+};
+
+const uploadPhotos = async (folder: FolderResponseDto) => {
+  const files = await openFilePicker({ extensions: uploadManager.getExtensions() });
+  const ids = [...new Set(await fileUploadHandler({ files }))];
+  if (ids.length > 0) {
+    await executeMutation(addAssetsToFolderMutation, [{ id: folder.id, bulkIdsDto: { ids } }]);
+  }
 };
 
 const pickFolder = (parent?: FolderResponseDto) => {
