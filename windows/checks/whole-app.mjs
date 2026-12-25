@@ -214,12 +214,42 @@ await isRefused(memberApi.call('GET', `/assets/${plain.id}/thumbnail`, { raw: tr
 assert.equal(await countTimeline(), 0);
 await isRefused(memberApi.call('GET', '/server/host-usage'));
 ok('a folder can be shared without an album, with only the chosen permissions');
+const findFolder = async (name) => (await api.call('GET', '/folders')).find((folder) => folder.name === name);
+const trip = await findFolder('Trip 2024');
+assert.equal(trip.isReadOnly, true);
+await isRefused(api.call('PUT', `/folders/${trip.id}`, { body: { name: 'Trip 2025' } }));
+await isRefused(api.call('POST', '/folders', { body: { name: 'New', parentId: trip.id } }));
+await isRefused(api.call('DELETE', `/folders/${trip.id}`));
+assert.deepEqual(await describeFolder(mapped), before, 'a read-only folder is never changed from the website');
 
 // allowed to change the folder
 await engine.call('setFolderAccess', { id: mappedFolder.id, readOnly: false });
 await api.call('PUT', `/assets/${plain.id}`, { body: { description: 'Written to the folder' } });
 await until('the description beside the photo', async () => (await readdir(mapped)).includes('plain.jpg.xmp'));
 ok('a folder Immich may change gets the changes');
+
+// managing the real folders from the website
+await api.call('PUT', `/folders/${trip.id}`, { body: { name: 'Trip ünï 2025' } });
+assert.ok((await readdir(mapped)).includes('Trip ünï 2025') && !(await readdir(mapped)).includes('Trip 2024'));
+const made = await api.call('POST', '/folders', { body: { name: 'Best of', parentId: shareable.id } });
+await api.call('PUT', `/folders/${made.id}/assets`, { body: { ids: [plain.id] } });
+assert.deepEqual((await readdir(path.join(mapped, 'Best of'))).toSorted(), ['plain.jpg', 'plain.jpg.xmp']);
+await api.call('PUT', `/folders/${made.id}`, { body: { parentId: trip.id } });
+const movedPhoto = path.join(mapped, 'Trip ünï 2025', 'Best of', 'plain.jpg');
+assert.equal(hash(await readFile(movedPhoto)), before.find(({ name }) => name === 'plain.jpg').sha1);
+assert.equal(hash(await api.call('GET', `/assets/${plain.id}/original`, { raw: true })), hash(await readFile(movedPhoto)));
+await engine.call('scanFolder', { id: mappedFolder.id });
+await sleep(8000);
+const afterScan = await getLibraryPhotos();
+assert.deepEqual(afterScan.filter(({ originalFileName }) => originalFileName === 'plain.jpg').map(({ id }) => id), [plain.id], 'a scan still knows it as the same photo');
+assert.equal((await api.call('GET', `/assets/${plain.id}`)).exifInfo.description, 'Written to the folder');
+await isRefused(api.call('PUT', `/folders/${made.id}`, { body: { name: 'a:b' } }));
+await api.call('PUT', `/folders/${shareable.id}/assets`, { body: { ids: [plain.id] } });
+await api.call('DELETE', `/folders/${made.id}`);
+await api.call('PUT', `/folders/${trip.id}`, { body: { name: 'Trip 2024' } });
+const afterManaging = (await describeFolder(mapped)).filter(({ name }) => !name.endsWith('.xmp'));
+assert.deepEqual(afterManaging, before, 'every file is back where it was, unchanged');
+ok('real folders can be made, renamed, moved and deleted from the website');
 
 // photos that are already in the folder
 const plainContent = await readFile(path.join(mapped, 'plain.jpg'));

@@ -198,11 +198,12 @@ describe(FolderService.name, () => {
     const [goa, paris] = [await find('Goa'), await find('Paris')];
     const storage = ctx.get(StorageRepository);
 
-    vi.spyOn(storage, 'rename').mockImplementationOnce(refuse);
+    const spy = vi.spyOn(storage, 'rename').mockImplementationOnce(refuse);
     await expect(sut.update(auth, goa.id, { name: 'New' })).rejects.toThrow('Another program');
     await expectPhoto(one.id, 'Goa/one.jpg');
     expect(await find('Goa')).toMatchObject({ id: goa.id });
 
+    spy.mockRestore();
     const rename = storage.rename.bind(storage);
     vi.spyOn(storage, 'rename').mockImplementation((from, to) => (from.endsWith('.xmp') ? refuse() : rename(from, to)));
     await expect(sut.addAssets(auth, paris.id, { ids: [one.id] })).rejects.toThrow('Another program');

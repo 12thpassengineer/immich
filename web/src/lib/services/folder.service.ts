@@ -160,7 +160,7 @@ const handleMove = async (folder: FolderResponseDto) => {
     target.owner.id === folder.owner.id &&
     target.isExternal === folder.isExternal &&
     !target.isReadOnly &&
-    ![target, ...getFolderParents(folders, target)].some(({ id }) => id === folder.id);
+    [target, ...getFolderParents(folders, target)].every(({ id }) => id !== folder.id);
   const target = (await modalManager.show(FolderPickerModal, {
     title: $t('folder_move_title', { values: { name: folder.name } }),
     isAllowed,
@@ -174,7 +174,7 @@ export const moveAssetsToFolder = async (assetIds: string[]) => {
   const $t = await getFormatter();
   const target = (await modalManager.show(FolderPickerModal, {
     title: $t('folder_move_photos_title', { values: { count: assetIds.length } }),
-    isAllowed: (folder) => folder.owner.id === authManager.user.id && !folder.isReadOnly,
+    isAllowed: (folder: FolderResponseDto) => folder.owner.id === authManager.user.id && !folder.isReadOnly,
   })) as FolderResponseDto | undefined;
   if (!target) {
     return false;
