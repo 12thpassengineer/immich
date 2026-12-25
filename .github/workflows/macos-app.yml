@@ -1,0 +1,252 @@
+name: macOS app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/macos-app]
+    paths:
+      - 'macos/**'
+      - '.github/workflows/macos-app.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  IMMICH_VERSION: v4.0.1
+  RUST_VERSION: 1.99.1
+  PNPM_VERSION: 12.26.0
+  PGVECTOR_VERSION: v0.8.7
+  VALKEY_VERSION: 9.0.9
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  host:
+    name: Immich.app (Swift host)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile native macOS host
+        run: |
+          mkdir -p "${RUNNER_TEMP}/host"
+          swiftc -O \
+            -target arm64-apple-macosx14.0 \
+            -framework AppKit \
+            -framework WebKit \
+            -framework Security \
+            -framework Metal \
+            -framework IOKit \
+            -framework CryptoKit \
+            -framework UniformTypeIdentifiers \
+            macos/host/Sources/*.swift \
+            -o "${RUNNER_TEMP}/host/Immich"
+          ls -lh "${RUNNER_TEMP}/host/Immich"
+          file "${RUNNER_TEMP}/host/Immich"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-host
+          path: ${{ runner.temp }}/host
+          retention-days: 2
+
+  server:
+    name: Server and website (macOS arm64)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: ${{ runner.temp }}/server.tar
+          key: macos-part-server-${{ hashFiles('server/**', 'web/**', 'native/**', 'packages/**', 'i18n/**', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.pnpmfile.cjs') }}-1
+      - name: Install build tools
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          npm install --global "pnpm@${PNPM_VERSION}"
+          rustup toolchain install "${RUST_VERSION}" --profile minimal
+          brew install vips pkg-config nasm
+      - name: Build server, native core, and website
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          export RUSTUP_TOOLCHAIN="${RUST_VERSION}"
+          export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          pnpm --filter '@immich/native-core' --filter '@immich/sdk' --filter '@immich/plugin-sdk' --filter immich --filter immich-web install --frozen-lockfile
+          pnpm --filter '@immich/native-core' run build
+          pnpm --filter '@immich/sdk' build
+          pnpm --filter '@immich/plugin-sdk' build
+          pnpm --filter immich build
+          pnpm --filter immich-web build
+      - name: Collect server and libvips
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          out="${RUNNER_TEMP}/out"
+          mkdir -p "$out/build" "$out/vips/lib"
+          pnpm --filter immich --prod --config.node-linker=hoisted deploy "$out/server"
+          cp -R web/build "$out/build/www"
+          cp -RL "$(brew --prefix)/lib/"*.dylib "$out/vips/lib/" 2>/dev/null || true
+          tar -cf "${RUNNER_TEMP}/server.tar" -C "$out" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-server
+          path: ${{ runner.temp }}/server.tar
+          retention-days: 2
+
+  database:
+    name: PostgreSQL 17 + pgvector (macOS arm64)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: ${{ runner.temp }}/postgres
+          key: macos-part-postgres-17-${{ env.PGVECTOR_VERSION }}-1
+      - name: Build and collect PostgreSQL + pgvector
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          brew install postgresql@17
+          PG_PREFIX="$(brew --prefix postgresql@17)"
+          export PATH="${PG_PREFIX}/bin:${PATH}"
+          git clone --depth 1 --branch "${PGVECTOR_VERSION}" https://github.com/pgvector/pgvector.git "${RUNNER_TEMP}/pgvector"
+          make -C "${RUNNER_TEMP}/pgvector" OPTFLAGS=""
+          make -C "${RUNNER_TEMP}/pgvector" install
+          out="${RUNNER_TEMP}/postgres"
+          mkdir -p "$out"
+          cp -RL "${PG_PREFIX}/bin" "$out/bin"
+          cp -RL "${PG_PREFIX}/lib" "$out/lib"
+          cp -RL "${PG_PREFIX}/share" "$out/share"
+          # Bundle Homebrew runtime dylibs needed by postgres binaries
+          for dep in icu4c openssl@3 lz4 zstd readline gettext; do
+            dep_prefix="$(brew --prefix "$dep" 2>/dev/null || true)"
+            if [ -n "$dep_prefix" ] && [ -d "$dep_prefix/lib" ]; then
+              cp -RL "$dep_prefix/lib/"*.dylib "$out/lib/" 2>/dev/null || true
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-postgres
+          path: ${{ runner.temp }}/postgres
+          retention-days: 2
+
+  queue:
+    name: Valkey (macOS arm64)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: ${{ runner.temp }}/valkey
+          key: macos-part-valkey-${{ env.VALKEY_VERSION }}-1
+      - name: Build Valkey
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "${VALKEY_VERSION}" https://github.com/valkey-io/valkey.git "${RUNNER_TEMP}/valkey-src"
+          make -C "${RUNNER_TEMP}/valkey-src" -j"$(sysctl -n hw.ncpu)" BUILD_TLS=no valkey-server
+          mkdir -p "${RUNNER_TEMP}/valkey"
+          cp "${RUNNER_TEMP}/valkey-src/src/valkey-server" "${RUNNER_TEMP}/valkey/valkey-server"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-valkey
+          path: ${{ runner.temp }}/valkey
+          retention-days: 2
+
+  ffmpeg:
+    name: FFmpeg (macOS arm64)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: macos-part-ffmpeg-brew-1
+      - name: Collect FFmpeg
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          brew install ffmpeg
+          out="${RUNNER_TEMP}/ffmpeg"
+          mkdir -p "$out/lib"
+          cp -L "$(command -v ffmpeg)" "$out/ffmpeg"
+          cp -L "$(command -v ffprobe)" "$out/ffprobe"
+          cp -RL "$(brew --prefix)/lib/"*.dylib "$out/lib/" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-ffmpeg
+          path: ${{ runner.temp }}/ffmpeg
+          retention-days: 2
+
+  official-data:
+    name: Map data and plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: build
+          key: macos-part-data-${{ env.IMMICH_VERSION }}-1
+      - name: Copy from the official release
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          id=$(docker create "ghcr.io/immich-app/immich-server:${IMMICH_VERSION}")
+          mkdir -p build
+          docker cp "$id:/build/geodata" build/geodata
+          docker cp "$id:/build/plugins" build/plugins
+          chmod -R u+rw build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-data
+          path: build
+          retention-days: 2
+
+  app:
+    name: Assemble, test, and package Immich.dmg
+    needs: [host, server, database, queue, ffmpeg, official-data]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Assemble Immich.app and Immich-macOS-arm64.dmg
+        run: |
+          parts="${RUNNER_TEMP}/parts"
+          mkdir -p "$parts"
+          gh run download "${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" --pattern 'part-*' --dir "$parts"
+          chmod +x macos/assemble.sh
+          macos/assemble.sh "$parts" "${RUNNER_TEMP}/Immich.app" "${RUNNER_TEMP}/Immich-macOS-arm64.dmg"
+      - name: Create sample photo
+        run: |
+          mkdir -p "${RUNNER_TEMP}/samples" "${RUNNER_TEMP}/work"
+          sips -s format jpeg design/immich-logo.png --out "${RUNNER_TEMP}/samples/plain.jpg"
+      - name: Test engine end-to-end (DB, Valkey, Server, Upload, External Folder)
+        run: |
+          node macos/checks/whole-app.mjs "${RUNNER_TEMP}/Immich.app/Contents/Resources/app" "${RUNNER_TEMP}/work" "${RUNNER_TEMP}/samples"
+      - name: Test APFS AES-256 encrypted vault
+        run: |
+          node macos/checks/vault-app.mjs "${RUNNER_TEMP}/Immich.app/Contents/Resources/app" "${RUNNER_TEMP}/work" "${RUNNER_TEMP}/samples"
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          find "${RUNNER_TEMP}/work" -name '*.log' -print -exec tail -n 50 {} \; || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Immich-macOS-arm64
+          path: ${{ runner.temp }}/Immich-macOS-arm64.dmg
+          retention-days: 14
