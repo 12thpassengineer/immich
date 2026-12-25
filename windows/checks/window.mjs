@@ -50,16 +50,20 @@ const chooseFolder = (title, folder) =>
   until(
     `the dialog "${title}"`,
     () =>
-      powershell(`Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+      powershell(`$ErrorActionPreference = 'Stop'
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
         $element = [System.Windows.Automation.AutomationElement]
-        function Find($parent, $property, $value) {
-          $parent.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($property, $value)))
+        $type = [System.Windows.Automation.ControlType]
+        function Find($parent, $kind, $property, $value) {
+          $parent.FindFirst('Descendants', (New-Object System.Windows.Automation.AndCondition(
+            (New-Object System.Windows.Automation.PropertyCondition($element::ControlTypeProperty, $kind)),
+            (New-Object System.Windows.Automation.PropertyCondition($property, $value)))))
         }
-        $dialog = Find $element::RootElement $element::NameProperty '${title}'
+        $dialog = Find $element::RootElement $type::Window $element::NameProperty '${title}'
         if ($dialog) {
-          $field = Find $dialog $element::AutomationIdProperty '1152'
+          $field = Find $dialog $type::Edit $element::AutomationIdProperty '1152'
           $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('${folder.replaceAll("'", "''")}')
-          $button = Find $dialog $element::AutomationIdProperty '1'
+          $button = Find $dialog $type::Button $element::NameProperty 'Select Folder'
           $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
           'chosen'
         }`) === 'chosen',
