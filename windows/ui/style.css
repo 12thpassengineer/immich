@@ -585,6 +585,10 @@ footer .report {
   background: var(--petal-yellow);
 }
 
+.previews {
+  background: color-mix(in srgb, var(--petal-blue) 60%, var(--petal-yellow));
+}
+
 .uploaded {
   background: var(--petal-blue);
 }

@@ -111,7 +111,7 @@ const photosStep = ({ choices, signal }) => {
       choices.folders.length === 0
         ? 'If you have none, continue. You can add folders later.'
         : bytes > 0
-          ? `Immich also makes small previews. They need about ${size(bytes)} where you save new photos.`
+          ? `Immich also makes small previews. They need about ${size(bytes)} in Immich's folder.`
           : '';
   };
   const show = () => {
@@ -160,13 +160,26 @@ const photosStep = ({ choices, signal }) => {
 
 const isOnDrive = ({ path }, root) => path.toLowerCase().startsWith(root.toLowerCase());
 
-const storageStep = ({ choices, setNext }) => {
+const storageStep = ({ choices, setNext, onOpen }) => {
   const where = h('strong', { class: 'path' });
   const limit = h('div');
   const { element, report } = createReport();
 
   const show = () => {
     const { location } = choices;
+    if (location.hasLibrary) {
+      where.textContent = location.path;
+      const open = actionButton({ label: 'Open this library', busy: 'Opening', kind: 'primary', report }, async () => {
+        await call('openLibrary', { path: location.path });
+        await call('setBackground', choices.background).catch(() => {}); // locked, so the admin decides later
+        await onOpen();
+      });
+      limit.replaceChildren(
+        h('div', { class: 'notice' }, h('p', {}, 'This folder already has an Immich library with its photos, albums and people.'), h('div', { class: 'actions' }, open)),
+      );
+      setNext({ disabled: true });
+      return;
+    }
     const mappedBytes = choices.folders
       .filter((folder) => isOnDrive(folder, location.drive.root))
       .reduce((sum, { bytes }) => sum + bytes, 0);
@@ -175,19 +188,20 @@ const storageStep = ({ choices, setNext }) => {
       createLimitControl({ ...location, mappedBytes }, choices.limitBytes, (bytes) => {
         choices.limitBytes = bytes;
       }),
+      location.isHardDisk ? h('p', { class: 'note' }, 'This is a hard disk. Immich works on it, but searching and scrolling are faster on an SSD.') : '',
     );
     setNext({ disabled: false });
   };
   const choose = async (path) => {
     const location = await call('describeLocation', { path });
-    if (location.mostBytes < location.leastBytes) {
+    if (!location.hasLibrary && location.mostBytes < location.leastBytes) {
       throw new Error(`Drive ${location.drive.root} has too little free space. Choose another drive.`);
     }
     Object.assign(choices, { location, limitBytes: location.suggestedBytes });
     show();
   };
   const change = actionButton({ label: 'Change', report }, async () => {
-    const chosen = await call('pickFolder', { title: 'Choose where to save new photos', start: choices.location?.path ?? '' });
+    const chosen = await call('pickFolder', { title: 'Choose where Immich keeps everything', start: choices.location?.path ?? '' });
     if (chosen) {
       await choose(chosen);
     }
@@ -201,8 +215,8 @@ const storageStep = ({ choices, setNext }) => {
       .catch((error) => report(error.message));
   }
   return [
-    h('h1', {}, 'Where should new photos go?'),
-    h('p', { class: 'intro' }, 'Photos that phones back up are saved here. When they reach the limit, backups stop and nothing is deleted.'),
+    h('h1', {}, 'Where should Immich keep everything?'),
+    h('p', { class: 'intro' }, 'New photos, previews, the database and cache all go in this folder. All of it counts toward the limit. At the limit, backups and new previews stop, and nothing is deleted.'),
     h('div', { class: 'location' }, where, change),
     limit,
     element,
@@ -302,13 +316,13 @@ const accountStep = ({ store, onDone, signal }) => {
 const STEPS = [
   { name: 'This PC', render: computerStep },
   { name: 'Your photos', render: photosStep },
-  { name: 'New photos', render: storageStep },
+  { name: 'Storage', render: storageStep },
   { name: 'Performance', render: performanceStep },
   { name: 'Background', render: backgroundStep, next: 'Start Immich', onNext: saveSetup },
   { name: 'Your account', render: accountStep, isLast: true },
 ];
 
-export const showSetup = async ({ store, onDone }) => {
+export const showSetup = async ({ store, onDone, onOpen }) => {
   const choices = { folders: [], background: await call('getBackground') };
   let controller = new AbortController();
 
@@ -327,7 +341,7 @@ export const showSetup = async ({ store, onDone }) => {
       isBlocked = disabled;
       next.disabled = isBlocked;
     };
-    const page = step.render({ store, choices, onDone, setNext, signal: controller.signal });
+    const page = step.render({ store, choices, onDone, onOpen, setNext, signal: controller.signal });
     const back = h('button', { class: 'button plain', type: 'button', onclick: () => goTo(index - 1) }, 'Back');
     document.body.replaceChildren(
       h(

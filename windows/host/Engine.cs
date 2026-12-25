@@ -39,10 +39,10 @@ internal sealed class Engine
     private readonly object _writing = new();
     private int _lastId;
 
-    public Engine(string appFolder, string dataFolder, JobObject job, Func<string, Dictionary<string, object?>, object?> answer)
+    public Engine(string appFolder, string dataFolder, string systemFolder, JobObject job, Func<string, Dictionary<string, object?>, object?> answer)
     {
         _answer = answer;
-        Directory.CreateDirectory(Path.Combine(dataFolder, "logs"));
+        Directory.CreateDirectory(Path.Combine(systemFolder, "logs"));
         _process = new Process
         {
             StartInfo = new ProcessStartInfo
@@ -63,7 +63,7 @@ internal sealed class Engine
         job.Add(_process);
 
         StartThread(ReadMessages);
-        StartThread(() => SaveErrors(Path.Combine(dataFolder, "logs", "engine.log")));
+        StartThread(() => SaveErrors(Path.Combine(systemFolder, "logs", "engine.log")));
     }
 
     public event Action<string, object?>? EventReceived;

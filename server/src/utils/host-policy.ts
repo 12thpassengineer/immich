@@ -9,6 +9,7 @@ import { isWindows } from 'src/utils/platform.js';
 const HostPolicySchema = z.object({
   storageLimitInBytes: z.int().min(1).nullable(),
   reservedInBytes: z.int().min(0),
+  otherUsageInBytes: z.int().min(0).default(0),
   writableFolders: z.array(z.string()),
 });
 
@@ -69,7 +70,8 @@ export const getHostStorage = async ({ user, storage }: HostStorageRepos) => {
     return;
   }
 
-  const [used, disk] = await Promise.all([user.getTotalUsage(), storage.checkDiskUsage(mediaLocation)]);
+  const [uploaded, disk] = await Promise.all([user.getTotalUsage(), storage.checkDiskUsage(mediaLocation)]);
+  const used = Number(uploaded) + policy.otherUsageInBytes;
   const spare = Math.max(0, disk.available - policy.reservedInBytes);
   const total = policy.storageLimitInBytes ?? used + spare;
   return { used, total, spare, available: Math.max(0, Math.min(total - used, spare)) };
@@ -90,4 +92,9 @@ export const requireHostStorage = async (
   if (isDiskFull || used + size > total) {
     throw new BadRequestException('Quota has been exceeded!');
   }
+};
+
+export const hasHostRoom = async (repos: HostStorageRepos) => {
+  const hostStorage = await getHostStorage(repos);
+  return !hostStorage || hostStorage.available > 0;
 };

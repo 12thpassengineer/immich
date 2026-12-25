@@ -94,6 +94,15 @@ const homePage = ({ store, signal }) => {
       details.replaceChildren(phone, !storage ? '' : h('section', {}, h('h2', {}, 'Storage'), createDriveMap(storage).element));
     }
   };
+  const findFolder = () =>
+    actionButton({ label: "Choose Immich's folder", report }, async () => {
+      const path = await call('pickFolder', { title: "Choose Immich's folder", start: '' });
+      if (path) {
+        await call('openLibrary', { path });
+        store.status = await call('load');
+        await call('start');
+      }
+    });
   const start = () => actionButton({ label: shown === 'failed' ? 'Try again' : 'Start Immich', busy: 'Starting', kind: 'primary', report }, () => call('start'));
   const show = ({ phase, detail }) => {
     shown = phase;
@@ -105,7 +114,7 @@ const homePage = ({ store, signal }) => {
         actionButton({ label: 'Stop', busy: 'Stopping', report }, () => call('stop')),
       ],
       stopped: () => [start()],
-      failed: () => [start()],
+      failed: () => [start(), ...(store.status.isFolderMissing ? [findFolder()] : [])],
     };
     actions.replaceChildren(...(buttons[phase]?.() ?? []));
     details.replaceChildren();
@@ -328,7 +337,7 @@ const storagePage = ({ signal }) => {
   load().catch((error) => report(error.message));
   return [
     h('h1', {}, 'Storage'),
-    h('p', { class: 'intro' }, 'New photos are saved in this folder. When they reach the limit, backups stop and nothing is deleted.'),
+    h('p', { class: 'intro' }, 'Everything Immich stores is in this folder: new photos, previews, the database and cache. All of it counts. At the limit, backups and new previews stop, and nothing is deleted.'),
     content,
     element,
   ];

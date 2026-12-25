@@ -45,7 +45,11 @@ const checkMemory = ({ installedMb }) => {
   return { value, need, status: 'good' };
 };
 
-const checkDrive = ({ root, freeBytes, isSolidState }) => {
+const checkDrive = (drive) => {
+  if (!drive) {
+    return { value: 'None found', need: '10 GB free, SSD recommended', status: 'bad', note: 'Immich needs a drive that stays connected.' };
+  }
+  const { root, freeBytes, isSolidState } = drive;
   const kind = isSolidState === false ? 'hard disk' : isSolidState ? 'SSD' : 'drive';
   const value = `${root.replace('\\', '')} ${kind}, ${gigabytes(freeBytes)} free`;
   const need = '10 GB free, SSD recommended';
@@ -89,12 +93,13 @@ export const getLimits = ({ processor, memory }) => {
 };
 
 export const assess = (hardware, graphics) => {
-  const systemDrive = hardware.drives.find(({ isSystem }) => isSystem) ?? hardware.drives[0];
+  // Where Immich would suggest to keep its folder.
+  const [drive] = hardware.drives.filter(({ isRemovable }) => !isRemovable).toSorted((a, b) => b.freeBytes - a.freeBytes);
   const rows = [
     { name: 'Windows', ...checkWindows(hardware.windows) },
     { name: 'Processor', ...checkProcessor(hardware.processor) },
     { name: 'Memory', ...checkMemory(hardware.memory) },
-    { name: 'Database drive', ...checkDrive(systemDrive) },
+    { name: 'Storage drive', ...checkDrive(drive) },
     { name: 'Graphics card', ...checkGraphics(graphics) },
   ];
   const verdict = rows.some(({ status }) => status === 'bad')

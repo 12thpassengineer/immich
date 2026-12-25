@@ -34,7 +34,7 @@ export const guard = (methods, { isLocked, onUse, onDone }) =>
           if (isLocked()) {
             throw new SignInRequired();
           }
-          onUse();
+          onUse(name);
         }
         try {
           return await method(params);

@@ -3,7 +3,7 @@
 // Usage: node window.mjs <app folder> <work folder> <folder with sample photos> <folder with playwright-core> [--setup-only]
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -143,11 +143,11 @@ await checkLayout(page, 'Your photos');
 await page.getByRole('button', { name: 'Continue' }).click();
 
 // These follow the window: closing and opening it again makes a new page.
-const getLimit = () => page.getByRole('slider', { name: 'Limit for new photos' });
+const getLimit = () => page.getByRole('slider', { name: 'Limit for everything Immich stores' });
 await getLimit().waitFor();
 assert.match(await getLimit().getAttribute('aria-valuetext'), /, (79|80|81)% of the free space$/);
 await page.getByRole('button', { name: 'Change' }).click();
-await chooseFolder('Choose where to save new photos', mediaLocation);
+await chooseFolder('Choose where Immich keeps everything', mediaLocation);
 await page.getByText(mediaLocation, { exact: true }).waitFor();
 await getLimit().fill('3');
 assert.match(await getLimit().getAttribute('aria-valuetext'), /^3 GB, /);
@@ -297,4 +297,7 @@ closeWindow();
 await page.getByRole('dialog').getByRole('button', { name: 'Close Immich' }).click();
 await everythingClosed();
 ok('it starts normally after being killed');
+assert.deepEqual((await readdir(path.join(work, 'Window data'))).toSorted(), ['location.json', 'window.json']);
+assert.ok((await readdir(path.join(mediaLocation, 'system'))).includes('window'), 'the cache of the window is in the folder too');
+ok('the profile only has the pointer and the choice about the tray');
 process.exit(0);

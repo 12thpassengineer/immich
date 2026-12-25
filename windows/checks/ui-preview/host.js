@@ -10,12 +10,12 @@ const rows = {
     row('Windows', 'Windows 11 Pro, build 26300', 'Windows 10 or 11, 64-bit'),
     row('Processor', '13th Gen Intel Core i7-13620H, 10 cores', '2 cores, 4 recommended'),
     row('Memory', '32 GB', '6 GB, 8 GB recommended'),
-    row('Database drive', 'C: SSD, 256 GB free', '10 GB free, SSD recommended'),
+    row('Storage drive', 'E: SSD, 706 GB free', '10 GB free, SSD recommended'),
     row('Graphics card', 'NVIDIA GeForce RTX 4060 Laptop GPU', 'Optional', 'good', 'Used to convert videos faster.'),
   ],
 };
 rows.limited = rows.ready.with(2, row('Memory', '6 GB', '6 GB, 8 GB recommended', 'warn', 'Close other large programs while importing many photos.'));
-rows.blocked = rows.ready.with(3, row('Database drive', 'C: SSD, 3 GB free', '10 GB free, SSD recommended', 'bad', 'Free up some space on C:, then check again.'));
+rows.blocked = rows.ready.with(3, row('Storage drive', 'E: SSD, 3 GB free', '10 GB free, SSD recommended', 'bad', 'Free up some space on E:, then check again.'));
 
 const verdict = query.get('pc') ?? 'ready';
 const assessment = {
@@ -34,8 +34,12 @@ const place = {
   path: 'E:\\Immich',
   drive: { root: 'E:\\', totalBytes: 931 * GIB, freeBytes: 706 * GIB },
   uploadedBytes: isSetUp ? 12.4 * GIB : 0,
+  otherBytes: isSetUp ? 17.1 * GIB : 0,
+  usedBytes: isSetUp ? 29.5 * GIB : 0,
+  hasLibrary: query.get('library') === 'found',
+  isHardDisk: query.get('drive') === 'hard',
   mappedBytes: isSetUp ? 148 * GIB : 0,
-  leastBytes: isSetUp ? 12.4 * GIB : GIB,
+  leastBytes: isSetUp ? 29.5 * GIB : GIB,
   mostBytes: 704 * GIB,
   suggestedBytes: 565 * GIB,
 };

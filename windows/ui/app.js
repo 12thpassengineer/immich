@@ -112,6 +112,11 @@ const start = async () => {
   }
   await showSetup({
     store,
+    onOpen: async () => {
+      void call('start').catch(() => {}); // the state event says what went wrong
+      store.status = await call('load');
+      showPages();
+    },
     onDone: async ({ problems }) => {
       store.status = await call('load');
       showPages();

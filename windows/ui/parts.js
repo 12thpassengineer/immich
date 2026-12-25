@@ -127,13 +127,14 @@ export const slider = ({ label, least, most, step = 1, value, describe }, onInpu
 };
 
 /** A drive drawn to scale: what is on it, what Immich may use for new photos, and what stays free. */
-export const createDriveMap = ({ drive, uploadedBytes, mappedBytes, limitBytes }) => {
+export const createDriveMap = ({ drive, uploadedBytes, otherBytes, usedBytes, mappedBytes, limitBytes }) => {
   const used = drive.totalBytes - drive.freeBytes;
   const parts = {
     other: { label: 'Other files' },
     folders: { label: 'Your photo folders' },
     uploaded: { label: 'New photos' },
-    room: { label: 'Room for new photos' },
+    previews: { label: 'Previews, database and cache' },
+    room: { label: 'Room left for Immich' },
     free: { label: 'Stays free' },
   };
   for (const [name, part] of Object.entries(parts)) {
@@ -143,18 +144,19 @@ export const createDriveMap = ({ drive, uploadedBytes, mappedBytes, limitBytes }
   }
 
   const update = (limit) => {
-    const room = Math.max(0, Math.min(limit - uploadedBytes, drive.freeBytes));
+    const room = Math.max(0, Math.min(limit - usedBytes, drive.freeBytes));
     const amounts = {
-      other: Math.max(0, used - uploadedBytes - mappedBytes),
+      other: Math.max(0, used - usedBytes - mappedBytes),
       folders: mappedBytes,
       uploaded: uploadedBytes,
+      previews: otherBytes,
       room,
       free: drive.freeBytes - room,
     };
     for (const [name, { segment, amount, row }] of Object.entries(parts)) {
       segment.style.width = `${(amounts[name] / drive.totalBytes) * 100}%`;
       amount.textContent = size(amounts[name]);
-      row.hidden = amounts[name] === 0 && (name === 'folders' || name === 'uploaded');
+      row.hidden = amounts[name] === 0 && ['folders', 'uploaded', 'previews'].includes(name);
     }
   };
   update(limitBytes);
@@ -171,16 +173,16 @@ export const createDriveMap = ({ drive, uploadedBytes, mappedBytes, limitBytes }
 
 /** The map with the slider that sets the limit. */
 export const createLimitControl = (location, limitBytes, onInput) => {
-  const { drive, leastBytes, mostBytes, uploadedBytes } = location;
+  const { drive, leastBytes, mostBytes, usedBytes } = location;
   const map = createDriveMap({ ...location, limitBytes });
   const least = Math.ceil(leastBytes / GIB);
   const most = Math.floor(mostBytes / GIB);
   const describe = (gigabytes) => {
-    const share = Math.round(((gigabytes * GIB - uploadedBytes) / drive.freeBytes) * 100);
+    const share = Math.round(((gigabytes * GIB - usedBytes) / drive.freeBytes) * 100);
     return `${size(gigabytes * GIB)}, ${Math.max(0, share)}% of the free space`;
   };
   const control = slider(
-    { label: 'Limit for new photos', least, most, value: Math.round(limitBytes / GIB), describe },
+    { label: 'Limit for everything Immich stores', least, most, value: Math.round(limitBytes / GIB), describe },
     (gigabytes) => {
       map.update(gigabytes * GIB);
       onInput(gigabytes * GIB);

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { clearEnvCache } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
-import { HostPolicy, canWrite, getHostStorage, requireHostStorage } from 'src/utils/host-policy.js';
+import { HostPolicy, canWrite, getHostStorage, hasHostRoom, requireHostStorage } from 'src/utils/host-policy.js';
 import { automock } from 'test/utils.js';
 
 type Change = (sut: StorageRepository, photo: string, other: string) => unknown;
@@ -139,10 +139,32 @@ describe('host policy', () => {
       });
     });
 
+    it('should count previews and other files toward the limit', async () => {
+      usePolicy({ storageLimitInBytes: 500, otherUsageInBytes: 250 });
+
+      await expect(getHostStorage(newRepos(1000))).resolves.toMatchObject({ used: 350, total: 500, available: 150 });
+      await expect(requireHostStorage(newRepos(1000), 151, { isStored: false })).rejects.toThrow();
+    });
+
     it('should not offer more than the disk has', async () => {
       usePolicy({ storageLimitInBytes: 500, reservedInBytes: 50 });
 
       await expect(getHostStorage(newRepos(200))).resolves.toMatchObject({ total: 500, available: 150 });
+    });
+  });
+
+  describe('hasHostRoom', () => {
+    it('should allow previews without a policy', async () => {
+      await expect(hasHostRoom(newRepos(0))).resolves.toBe(true);
+    });
+
+    it.each([
+      { otherUsageInBytes: 399, expected: true },
+      { otherUsageInBytes: 400, expected: false },
+    ])('should be $expected with $otherUsageInBytes bytes of previews', async ({ otherUsageInBytes, expected }) => {
+      usePolicy({ storageLimitInBytes: 500, otherUsageInBytes });
+
+      await expect(hasHostRoom(newRepos(1000))).resolves.toBe(expected);
     });
   });
 

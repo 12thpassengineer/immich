@@ -7,10 +7,14 @@ import path from 'node:path';
 export const RESERVED_BYTES = 2 * 1024 ** 3;
 
 const defaults = {
+  // Recognises this library when its drive gets another letter.
+  id: null,
   setupComplete: false,
   port: 2283,
   mediaLocation: '',
   storageLimitBytes: null,
+  // What Immich keeps besides uploaded photos: previews, converted videos, the database, logs and cache.
+  otherBytes: 0,
   // Photo folders Immich may change. Every other folder is read-only.
   writableFolders: [],
   // Chosen during setup, and added once there is an admin to add them.
@@ -39,14 +43,17 @@ export class Settings {
   #saving = Promise.resolve();
 
   constructor(folder) {
-    this.#folder = folder;
-    this.#file = path.join(folder, 'settings.json');
-    this.policyFile = path.join(folder, 'policy.json');
+    this.use(folder);
     this.values = structuredClone(defaults);
   }
 
+  use(folder) {
+    this.#folder = folder;
+    this.#file = path.join(folder, 'settings.json');
+    this.policyFile = path.join(folder, 'policy.json');
+  }
+
   async load() {
-    await mkdir(this.#folder, { recursive: true });
     if (existsSync(this.#file)) {
       this.values = { ...structuredClone(defaults), ...(await readJson(this.#file)) };
     }
@@ -59,11 +66,13 @@ export class Settings {
   }
 
   async #save() {
+    await mkdir(this.#folder, { recursive: true });
     await writeJson(this.#file, this.values);
     // Immich's server reads this file whenever it changes, so new rules apply at once.
     await writeJson(this.policyFile, {
       storageLimitInBytes: this.values.storageLimitBytes,
       reservedInBytes: RESERVED_BYTES,
+      otherUsageInBytes: this.values.otherBytes,
       writableFolders: this.values.writableFolders.map((folder) => toForwardSlashes(folder)),
     });
   }

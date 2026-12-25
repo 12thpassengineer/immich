@@ -288,7 +288,7 @@ jobs:
       - name: Show why it failed
         if: failure()
         run: |
-          Get-ChildItem "$env:RUNNER_TEMP\work\Window data\logs" -ErrorAction SilentlyContinue | ForEach-Object { "===== $($_.Name)"; Get-Content $_ -Tail 40 }
+          Get-ChildItem "$env:RUNNER_TEMP\work\Window data\logs", "$env:RUNNER_TEMP\work\Phone photos\system\logs" -ErrorAction SilentlyContinue | ForEach-Object { "===== $($_.Name)"; Get-Content $_ -Tail 40 }
           Get-WinEvent -LogName Application -MaxEvents 200 | Where-Object { $_.LevelDisplayName -eq 'Error' -and $_.Message -match 'Immich' } | Select-Object -First 3 | ForEach-Object { "===== $($_.ProviderName)"; $_.Message }
           $env:IMMICH_APP_DATA = "$env:RUNNER_TEMP\work\Diagnosis"
           $env:IMMICH_WEBVIEW2_ARGUMENTS = '--remote-debugging-port=9334'
@@ -376,7 +376,7 @@ jobs:
       - name: Show logs
         if: failure()
         run: |
-          foreach ($folder in 'App data', 'Window data') {
+          foreach ($folder in 'App data', 'New photos\system', 'Window data', 'Phone photos\system') {
             Get-ChildItem "$env:RUNNER_TEMP\work\$folder\logs" -ErrorAction SilentlyContinue | ForEach-Object {
               "===== $folder, $($_.Name)"
               Get-Content $_ | Where-Object { $_ -notmatch 'dependencies initialized|RouterExplorer|RoutesResolver|succeeded$' } | Select-Object -Last 70

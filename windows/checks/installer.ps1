@@ -24,7 +24,8 @@ Assert-That (Test-Path "$app\Immich.exe") 'Immich.exe is missing after installin
 Assert-That (Test-Path $shortcut) 'the Start menu entry is missing'
 "ok   installs in {0:n0} seconds, without administrator rights" -f $watch.Elapsed.TotalSeconds
 
-$before = (Get-ChildItem $Data -Recurse -File -Exclude *.log).Count
+$folder = (Get-Content "$Data\location.json" -Raw | ConvertFrom-Json).folder
+$before = (Get-ChildItem $folder -Recurse -File -Exclude *.log).Count
 $env:IMMICH_APP_DATA = $Data
 Start-Process "$app\Immich.exe"
 Wait-Until 'the installed app to start Immich' 240 { Test-Immich }
@@ -36,8 +37,9 @@ $remove = Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORE
 Assert-That ($remove.ExitCode -eq 0) "the uninstaller ended with $($remove.ExitCode)"
 Wait-Until 'the app folder to go' 60 { -not (Test-Path "$app\Immich.exe") }
 Assert-That (-not (Test-Path $shortcut)) 'the Start menu entry is still there'
-Assert-That (Test-Path "$Data\database\PG_VERSION") 'the database is gone after uninstalling'
-Assert-That ((Get-ChildItem $Data -Recurse -File -Exclude *.log).Count -ge $before * 0.9) 'files are missing after uninstalling'
+Assert-That (Test-Path "$folder\system\database\PG_VERSION") 'the database is gone after uninstalling'
+Assert-That (Test-Path "$Data\location.json") 'the pointer to the folder is gone after uninstalling'
+Assert-That ((Get-ChildItem $folder -Recurse -File -Exclude *.log).Count -ge $before * 0.9) 'files are missing after uninstalling'
 $left = if (Test-Path $app) { Get-ChildItem $app -Recurse -File } else { @() }
 Assert-That ($left.Count -eq 0) "uninstalling left $($left.Count) files, such as $($left | Select-Object -First 1 -ExpandProperty FullName)"
 'ok   uninstalling removes the app and keeps the photos and database'

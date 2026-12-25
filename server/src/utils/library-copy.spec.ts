@@ -24,7 +24,12 @@ const newRepos = (files: Record<string, Buffer | Error>) => ({
 
 describe('findLibraryCopy', () => {
   beforeEach(() => {
-    vi.mocked(getHostPolicy).mockReturnValue({ storageLimitInBytes: null, reservedInBytes: 0, writableFolders: [] });
+    vi.mocked(getHostPolicy).mockReturnValue({
+      storageLimitInBytes: null,
+      reservedInBytes: 0,
+      otherUsageInBytes: 0,
+      writableFolders: [],
+    });
   });
 
   it('should do nothing without a host policy', async () => {

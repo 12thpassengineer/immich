@@ -40,6 +40,7 @@ import type {
 import { getAssetFile, getDimensions } from 'src/utils/asset.util.js';
 import { tokenizeForSearch } from 'src/utils/database.js';
 import { checkFaceVisibility, checkOcrVisibility } from 'src/utils/editor.js';
+import { hasHostRoom } from 'src/utils/host-policy.js';
 import { BaseConfig, ThumbnailConfig } from 'src/utils/media.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, clamp } from 'src/utils/misc.js';
@@ -196,6 +197,11 @@ export class MediaService extends BaseService {
 
   @OnJob({ name: JobName.AssetGenerateThumbnails, queue: QueueName.ThumbnailGeneration })
   async handleGenerateThumbnails({ id }: JobOf<JobName.AssetGenerateThumbnails>): Promise<JobStatus> {
+    if (!(await hasHostRoom({ user: this.userRepository, storage: this.storageRepository }))) {
+      this.logger.warn(`Thumbnail generation failed for asset ${id}: the storage limit has been reached`);
+      return JobStatus.Failed;
+    }
+
     const asset = await this.assetJobRepository.getForGenerateThumbnailJob(id);
     const config = await this.getConfig({ withCache: true });
 
@@ -563,6 +569,11 @@ export class MediaService extends BaseService {
 
   @OnJob({ name: JobName.AssetEncodeVideo, queue: QueueName.VideoConversion })
   async handleVideoConversion({ id }: JobOf<JobName.AssetEncodeVideo>): Promise<JobStatus> {
+    if (!(await hasHostRoom({ user: this.userRepository, storage: this.storageRepository }))) {
+      this.logger.warn(`Video conversion failed for asset ${id}: the storage limit has been reached`);
+      return JobStatus.Failed;
+    }
+
     const asset = await this.assetJobRepository.getForVideoConversion(id);
     if (!asset) {
       return JobStatus.Failed;

@@ -33,7 +33,7 @@ internal static class Program
             return;
         }
 
-        Log.Open(dataFolder);
+        Log.Open(DataFolder.Find(dataFolder));
         AppDomain.CurrentDomain.UnhandledException += (_, failure) => Log.Write(failure.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, failure) => Log.Write(failure.Exception);
         Application.EnableVisualStyles();
@@ -54,7 +54,7 @@ internal sealed class ImmichApp : ApplicationContext
     private static readonly TimeSpan LongestStopAtShutdown = TimeSpan.FromSeconds(15);
 
     private readonly string _appFolder;
-    private readonly string _dataFolder;
+    private readonly string _systemFolder;
     private readonly string _serverProgram;
     private readonly SynchronizationContext _ui;
     private readonly Preferences _preferences;
@@ -69,7 +69,8 @@ internal sealed class ImmichApp : ApplicationContext
     public ImmichApp(string appFolder, string dataFolder, bool startsInBackground, WaitHandle showRequest)
     {
         _appFolder = appFolder;
-        _dataFolder = dataFolder;
+        _systemFolder = DataFolder.Find(dataFolder);
+        DataFolder.Tidy(dataFolder, _systemFolder);
         _serverProgram = Path.Combine(appFolder, "node", "node.exe");
         Directory.CreateDirectory(dataFolder);
         _preferences = new Preferences(dataFolder);
@@ -82,7 +83,7 @@ internal sealed class ImmichApp : ApplicationContext
         ThreadPool.RegisterWaitForSingleObject(showRequest, (_, _) => _ui.Post(_ => ShowWindow(), null), null, -1, false);
         SystemEvents.SessionEnding += OnSessionEnding;
 
-        _engine = new Engine(appFolder, dataFolder, _job, AnswerEngine);
+        _engine = new Engine(appFolder, dataFolder, _systemFolder, _job, AnswerEngine);
         _engine.EventReceived += (name, data) => _ui.Post(_ => OnEngineEvent(name, data), null);
         _engine.Exited.ContinueWith(_ => _ui.Post(_ => OnEngineExited(), null));
         _ = Launch();
@@ -153,7 +154,7 @@ internal sealed class ImmichApp : ApplicationContext
         }
         if (_window is null)
         {
-            _window = new MainWindow(Path.Combine(_appFolder, "ui"), Path.Combine(_dataFolder, "window"));
+            _window = new MainWindow(Path.Combine(_appFolder, "ui"), Path.Combine(_systemFolder, "window"));
             _window.RequestReceived += message => _ = AnswerPage(message);
             _window.CloseAsked += OnCloseAsked;
             _window.Show();

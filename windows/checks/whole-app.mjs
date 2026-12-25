@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createApi, startEngine, until } from './engine-client.mjs';
@@ -12,6 +12,7 @@ import { createApi, startEngine, until } from './engine-client.mjs';
 const [app, work, samples] = process.argv.slice(2).map((folder) => path.resolve(folder));
 const data = path.join(work, 'App data');
 const mediaLocation = path.join(work, 'New photos');
+const system = path.join(mediaLocation, 'system');
 const mapped = path.join(work, 'Old photos ünïcode');
 const admin = { name: 'Admin', email: 'admin@example.com', password: 'admin-password' };
 const member = { name: 'Member', email: 'member@example.com', password: 'member-password' };
@@ -42,6 +43,11 @@ const describeFolder = async (folder) => {
       return info.isDirectory() ? { name } : { name, sha1: hash(await readFile(file)), modified: info.mtimeMs };
     }),
   );
+};
+
+const describeSizes = async (folder) => {
+  const names = await readdir(folder, { recursive: true });
+  return Promise.all(names.map((name) => stat(path.join(folder, name)).then((info) => (info.isFile() ? info.size : 0), () => 0)));
 };
 
 const leftovers = () =>
@@ -112,8 +118,8 @@ for (const { originalPath } of photos) {
 }
 const [mappedFolder] = await engine.call('getFolders');
 assert.deepEqual([mappedFolder.paths, mappedFolder.photos, mappedFolder.readOnly], [[mapped], 2, true]);
-const copies = await readdir(mediaLocation, { recursive: true });
-assert.ok(!copies.some((name) => /plain|second/.test(name)), 'photos in the folder are not copied');
+const copies = await Promise.all(['upload', 'library', 'thumbs'].map((name) => readdir(path.join(mediaLocation, name), { recursive: true }).catch(() => [])));
+assert.ok(!copies.flat().some((name) => /plain|second/.test(name)), 'photos in the folder are not copied');
 ok('the photo folder appears in Immich without being copied');
 
 // read-only
@@ -147,9 +153,10 @@ const lockedMethods = {
   analyseFolder: { path: mapped },
   suggestLocation: { folders: [] },
   setLock: { isLocked: false },
+  openLibrary: { path: mediaLocation },
   requireAccess: {},
 };
-const settingsFile = path.join(data, 'settings.json');
+const settingsFile = path.join(system, 'settings.json');
 const settingsBefore = await readFile(settingsFile, 'utf8');
 for (const [method, params] of Object.entries(lockedMethods)) {
   await assert.rejects(engine.call(method, params), { code: 'SIGN_IN_REQUIRED' }, method);
@@ -209,16 +216,22 @@ for (const { id, name } of uploads) {
 }
 ok(`${uploads.length} uploads with thumbnails: ${uploads.map(({ name }) => name).join(', ')}`);
 
-const { uploadedBytes, mappedBytes, limitBytes } = await until('the space used', async () => {
+const { uploadedBytes, otherBytes, mappedBytes, limitBytes } = await until('the space used', async () => {
   const storage = await engine.call('getStorage');
   return storage.uploadedBytes > 0 && storage.mappedBytes > 0 && storage;
 });
 assert.equal(limitBytes, setup.storageLimitBytes);
+const countFiles = async (name) => {
+  const files = await describeSizes(path.join(mediaLocation, name));
+  return files.reduce((sum, size) => sum + size, 0);
+};
+assert.ok(otherBytes >= (await countFiles('thumbs')) + (await countFiles(path.join('system', 'database', 'base'))) * 0.9, 'previews and the database count');
+const policyFile = path.join(system, 'policy.json');
 const shown = await api.call('GET', '/server/storage');
-assert.deepEqual([shown.diskSizeRaw, shown.diskUseRaw], [limitBytes, uploadedBytes], 'Immich shows the limit');
-ok(`storage: ${uploadedBytes} bytes uploaded, ${mappedBytes} bytes in the photo folder, limit shown in Immich`);
+const { otherUsageInBytes } = JSON.parse(await readFile(policyFile, 'utf8'));
+assert.deepEqual([shown.diskSizeRaw, shown.diskUseRaw], [limitBytes, uploadedBytes + otherUsageInBytes], 'Immich shows the limit');
+ok(`storage: ${uploadedBytes} bytes uploaded, ${otherBytes} bytes of previews, database and cache, ${mappedBytes} bytes in the photo folder, limit shown in Immich`);
 
-const policyFile = path.join(data, 'policy.json');
 const policy = JSON.parse(await readFile(policyFile, 'utf8'));
 await writeFile(policyFile, JSON.stringify({ ...policy, storageLimitInBytes: uploadedBytes + 100 }));
 await assert.rejects(api.upload('over.jpg', Buffer.concat([await readFile(path.join(samples, 'plain.jpg')), Buffer.from('3')])), (error) => {
@@ -236,6 +249,8 @@ await sleep(1000);
 assert.equal(leftovers(), '', 'programs still running after closing');
 await assert.rejects(fetch(`${url}/api/server/ping`), 'the server still answers after closing');
 ok('closing stops everything');
+assert.deepEqual(await readdir(data), ['location.json'], 'the profile only has the pointer');
+ok('everything is in the chosen folder, and the profile only points to it');
 
 engine = startEngine(app, data);
 await engine.call('launch', { hardware });
@@ -258,3 +273,74 @@ assert.deepEqual(await engine.call('getFolders'), []);
 assert.deepEqual(JSON.parse(await readFile(policyFile, 'utf8')).writableFolders, []);
 ok('removing the folder from Immich keeps every file');
 assert.equal(await engine.quit(), 0);
+
+// the folder moves, disappears, and is found again
+const checkOriginals = async () => {
+  for (const { id, name, sha1 } of uploads) {
+    assert.equal(hash(await api.call('GET', `/assets/${id}/original`, { raw: true })), sha1, name);
+  }
+};
+const reopen = async () => {
+  engine = startEngine(app, data);
+  await engine.call('launch', { hardware });
+  assert.equal((await engine.call('load')).state.phase, 'ready');
+  await checkOriginals();
+};
+const pointer = path.join(data, 'location.json');
+const { id: libraryId } = JSON.parse(await readFile(pointer, 'utf8'));
+const connectAs = (letter) => execFileSync('subst', [letter, work]);
+const disconnect = (letter) => execFileSync('subst', [letter, '/d']);
+const lettered = (letter) => path.join(`${letter}\\`, path.basename(mediaLocation));
+
+connectAs('W:');
+await writeFile(pointer, JSON.stringify({ folder: lettered('W:'), id: libraryId }));
+await reopen();
+assert.equal(await engine.quit(), 0);
+disconnect('W:');
+connectAs('Y:');
+await reopen();
+assert.equal(JSON.parse(await readFile(pointer, 'utf8')).folder, lettered('Y:'));
+assert.equal(await engine.quit(), 0);
+ok('the folder is found again when its drive gets another letter');
+
+disconnect('Y:');
+engine = startEngine(app, data);
+await assert.rejects(engine.call('launch', { hardware }), /can't be found. Connect its drive/);
+const missing = await engine.call('load');
+assert.deepEqual([missing.state.phase, missing.setupComplete, missing.isFolderMissing], ['failed', true, true]);
+await assert.rejects(engine.call('setStorageLimit', { bytes: 5 * GIB }), /can't be found/);
+assert.deepEqual(await readdir(data), ['location.json'], 'no new library is started');
+await engine.call('openLibrary', { path: mediaLocation });
+await engine.call('start');
+await checkOriginals();
+assert.equal(await engine.quit(), 0);
+ok('a disconnected drive never starts an empty library, and the folder can be chosen by hand');
+
+// a new installation, without the profile
+await rm(data, { recursive: true });
+engine = startEngine(app, data);
+await engine.call('launch', { hardware });
+assert.equal((await engine.call('load')).setupComplete, false);
+assert.equal((await engine.call('describeLocation', { path: mediaLocation })).hasLibrary, true);
+await assert.rejects(engine.call('completeSetup', setup), /already has an Immich library/);
+await engine.call('openLibrary', { path: mediaLocation });
+await engine.call('start');
+assert.equal((await engine.call('load')).isLocked, true);
+await checkOriginals();
+assert.equal(await engine.quit(), 0);
+ok('a new installation opens the existing library, still locked');
+
+// an earlier version of the app, which kept the database in the profile
+await rm(pointer);
+for (const name of ['database', 'queue', 'secrets.json']) {
+  await rename(path.join(system, name), path.join(data, name));
+}
+const { id: _, ...oldSettings } = JSON.parse(await readFile(path.join(system, 'settings.json'), 'utf8'));
+await writeFile(path.join(data, 'settings.json'), JSON.stringify(oldSettings));
+await rm(system, { recursive: true });
+await reopen();
+assert.equal(await engine.quit(), 0);
+assert.deepEqual(await readdir(data), ['location.json']);
+await reopen();
+assert.equal(await engine.quit(), 0);
+ok('the library of an earlier version is moved into the folder, with nothing lost');

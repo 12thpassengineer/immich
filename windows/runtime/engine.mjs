@@ -1,5 +1,6 @@
 // The part of the app without a window. Immich.exe starts it and talks to it through its input and output.
 // Usage: node engine.mjs --data <folder for the database, settings and logs>
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { networkInterfaces } from 'node:os';
@@ -9,6 +10,7 @@ import { HIDDEN_REASON, createSignInCheck, guard, passesSignInCheck } from './ac
 import { createChannel } from './channel.mjs';
 import { analyseFolder, findMediaLocationProblem, findPhotoFolderProblem, getDrive, isInside } from './folders.mjs';
 import { getGraphicsEnv, testGraphics } from './graphics.mjs';
+import { Home, getSystemFolder, hasLibrary, measureFolder } from './home.mjs';
 import { ImmichClient, SignInRequired } from './immich.mjs';
 import { assess, pickGraphics, planResources, suggestLocation } from './machine.mjs';
 import { planDailyWork } from './schedule.mjs';
@@ -22,6 +24,7 @@ if (!options.data) {
 
 const app = path.resolve(import.meta.dirname, '..');
 const data = path.resolve(options.data);
+const home = new Home(data);
 const settings = new Settings(data);
 const client = new ImmichClient(() => settings.values.port);
 const analyses = new Map();
@@ -30,6 +33,9 @@ let computer;
 let assessment;
 let isAssessmentFailed = false;
 let nightlyTimer;
+let measureTimer;
+let findProblem;
+let isFolderMissing = false;
 
 const isLocked = () => {
   const { setupComplete, hasAdmin, isLocked: isWanted } = settings.values;
@@ -73,19 +79,52 @@ const getUsage = async (root) => {
   }
 };
 
+// Immich counts these itself, per user.
+const COUNTED_BY_IMMICH = ['upload', 'library'];
+const MEASURE_AT_MOST_EVERY_MS = 60_000;
+
+/** Counts everything else in Immich's folder. A slow drive with many files is measured less often. */
+const measure = async () => {
+  clearTimeout(measureTimer);
+  const startedAt = Date.now();
+  const otherBytes = await measureFolder(settings.values.mediaLocation, COUNTED_BY_IMMICH);
+  if (otherBytes !== settings.values.otherBytes) {
+    await settings.update({ otherBytes });
+  }
+  clearTimeout(measureTimer);
+  if (services.isReady) {
+    measureTimer = setTimeout(() => void measure().catch((error) => console.error(error)), Math.max(MEASURE_AT_MOST_EVERY_MS, (Date.now() - startedAt) * 20));
+    measureTimer.unref();
+  }
+};
+
+const useFolder = async (folder) => {
+  settings.use(getSystemFolder(folder));
+  services.use(getSystemFolder(folder));
+  await settings.load();
+  settings.values.mediaLocation = folder; // its drive may have another letter now
+};
+
 const describeLocation = async (folder) => {
+  const isOwn = settings.values.setupComplete && path.resolve(folder) === path.resolve(settings.values.mediaLocation);
+  const otherBytes = isOwn ? settings.values.otherBytes : 0;
   const drive = await getDrive(folder);
   const { uploadedBytes, mappedBytes } = await getUsage(drive.root);
-  const leastBytes = Math.max(uploadedBytes, 1024 ** 3);
-  const mostBytes = uploadedBytes + drive.freeBytes - RESERVED_BYTES;
+  const usedBytes = uploadedBytes + otherBytes;
+  const leastBytes = Math.max(usedBytes, 1024 ** 3);
+  const mostBytes = usedBytes + drive.freeBytes - RESERVED_BYTES;
   return {
     path: path.resolve(folder),
     drive,
     uploadedBytes,
     mappedBytes,
+    otherBytes,
+    usedBytes,
     leastBytes,
     mostBytes,
-    suggestedBytes: Math.min(mostBytes, Math.max(leastBytes, Math.round(uploadedBytes + drive.freeBytes * 0.8))),
+    hasLibrary: !isOwn && (await hasLibrary(folder)),
+    isHardDisk: computer?.drives.find(({ root }) => root.toLowerCase() === drive.root.toLowerCase())?.isSolidState === false,
+    suggestedBytes: Math.min(mostBytes, Math.max(leastBytes, Math.round(usedBytes + drive.freeBytes * 0.8))),
   };
 };
 
@@ -137,6 +176,11 @@ const getFolders = async () => {
 const applyLimits = ({ cpus, memoryMb }) => channel.ask('applyLimits', { cpus, memoryMb });
 
 const start = async () => {
+  await findFolder();
+  if (findProblem) {
+    services.fail(findProblem);
+    throw new Error(findProblem);
+  }
   const { port, mediaLocation, resources, lastNightlyAt } = settings.values;
   await applyLimits(resources);
   const chosen = graphics.find(({ id, works }) => works && id === resources.graphics);
@@ -159,6 +203,7 @@ const start = async () => {
   if (!settings.values.hasAdmin && (await client.hasAdmin())) {
     await settings.update({ hasAdmin: true });
   }
+  void measure().catch((error) => console.error(error));
 };
 
 const getAddresses = () =>
@@ -195,6 +240,7 @@ const methods = {
     return {
       setupComplete,
       ...(!isLocked() && { mediaLocation, storageLimitBytes, resources, pendingFolders }),
+      isFolderMissing,
       isLocked: isLocked(),
       isLockWanted: settings.values.isLocked,
       url: `http://localhost:${port}`,
@@ -251,13 +297,20 @@ const methods = {
     if (problem) {
       throw new Error(problem);
     }
+    if (await hasLibrary(location)) {
+      throw new Error('That folder already has an Immich library. Open it, or choose another folder.');
+    }
     requireRoom(await describeLocation(location), storageLimitBytes);
     await requireWritableFolder(location);
+    settings.use(getSystemFolder(location));
+    services.use(getSystemFolder(location));
+    const id = randomUUID();
     let { port } = settings.values;
     while (!(await isPortFree(port))) {
       port++;
     }
     await settings.update({
+      id,
       setupComplete: true,
       mediaLocation: location,
       storageLimitBytes,
@@ -265,6 +318,23 @@ const methods = {
       pendingFolders: folders,
       port,
     });
+    await home.remember(location, id);
+  },
+
+  /** Uses a library made earlier, for example before Windows was installed again. */
+  openLibrary: async ({ path: folder }) => {
+    const location = path.resolve(folder);
+    if (services.state.phase !== 'stopped' && services.state.phase !== 'failed') {
+      throw new Error('Stop Immich first.');
+    }
+    if (!(await hasLibrary(location))) {
+      throw new Error('That folder has no Immich library.');
+    }
+    await useFolder(location);
+    await home.remember(location, settings.values.id);
+    findProblem = undefined;
+    isFolderMissing = false;
+    channel.emit('state', describeState(services.state));
   },
 
   start,
@@ -327,6 +397,7 @@ const methods = {
 
   getStorage: async () => {
     const { mediaLocation, storageLimitBytes } = settings.values;
+    await measure();
     return { ...(await describeLocation(mediaLocation)), limitBytes: storageLimitBytes };
   },
 
@@ -350,7 +421,50 @@ const quit = async () => {
   process.exit(0);
 };
 
-await settings.load();
+/** Finds the library: where the pointer says, or where an earlier version of the app left it. */
+const findFolder = async () => {
+  findProblem = undefined;
+  isFolderMissing = false;
+  try {
+    const { folder, missing } = await home.find();
+    if (missing) {
+      isFolderMissing = true;
+      settings.values.setupComplete = true;
+      findProblem = `Immich's folder ${missing} can't be found. Connect its drive, then try again.`;
+      return;
+    }
+    if (folder) {
+      if (services.dataFolder !== getSystemFolder(folder)) {
+        await useFolder(folder);
+      }
+      await home.tidyProfile();
+      return;
+    }
+    const old = await home.findOld();
+    if (old) {
+      services.announce('Moving the database to the folder with your photos');
+      await services.stopLeftovers();
+      await useFolder(await home.moveOld(old));
+      await home.tidyProfile();
+    }
+  } catch (error) {
+    settings.values.setupComplete = true;
+    findProblem = error.message;
+  }
+};
+
+// What still works while Immich's folder can't be found.
+const NEEDS_NO_LIBRARY = new Set(['assess', 'openLibrary', 'requireAccess']);
+
+const known = await home.find().catch(() => ({}));
+if (known.folder) {
+  await useFolder(known.folder);
+} else if (known.missing) {
+  isFolderMissing = true;
+  settings.values.setupComplete = true;
+} else {
+  await settings.load();
+}
 wasLocked = isLocked();
 if (settings.values.setupComplete) {
   services.state = { phase: 'starting', detail: 'Checking this PC' };
@@ -362,7 +476,12 @@ setInterval(announceLock, 10_000).unref();
 const channel = createChannel({
   input: process.stdin,
   output: process.stdout,
-  methods: guard({ ...methods, quit }, { isLocked, onUse: () => client.extend(), onDone: announceLock }),
+  methods: guard({ ...methods, quit }, { isLocked, onUse: (name) => {
+    if (findProblem && !NEEDS_NO_LIBRARY.has(name)) {
+      throw new Error(findProblem);
+    }
+    client.extend();
+  }, onDone: announceLock }),
   onClose: () => void quit(),
 });
 

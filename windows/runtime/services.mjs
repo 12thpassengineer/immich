@@ -54,12 +54,24 @@ export class Services {
   constructor({ app, data, onState }) {
     this.#app = app;
     this.#onState = onState;
+    this.use(data);
+  }
+
+  use(data) {
     this.#folders = {
       database: path.join(data, 'database'),
       queue: path.join(data, 'queue'),
       logs: path.join(data, 'logs'),
+      temporary: path.join(data, 'temporary'),
       data,
     };
+  }
+
+  /** Closes a database that kept running after this PC lost power or the app was forced to close. */
+  async stopLeftovers() {
+    if (existsSync(this.#folders.database)) {
+      await this.#stopDatabase();
+    }
   }
 
   get databaseFolder() {
@@ -68,6 +80,19 @@ export class Services {
 
   get isReady() {
     return this.state.phase === 'ready';
+  }
+
+  get dataFolder() {
+    return this.#folders.data;
+  }
+
+  /** Says what happens before the first program starts. */
+  announce(detail) {
+    this.#setState('starting', detail);
+  }
+
+  fail(reason) {
+    this.#setState('failed', reason);
   }
 
   /** Every start and stop waits for the one before it. */
@@ -125,7 +150,8 @@ export class Services {
     if (!(await isPortFree(port))) {
       throw new Error(`Another program is using port ${port}. Close it, or restart this PC, then try again.`);
     }
-    for (const folder of [mediaLocation, this.#folders.queue, this.#folders.logs]) {
+    await rm(this.#folders.temporary, { recursive: true, force: true });
+    for (const folder of [mediaLocation, this.#folders.queue, this.#folders.logs, this.#folders.temporary]) {
       await mkdir(folder, { recursive: true });
     }
 
@@ -310,6 +336,8 @@ export class Services {
       env: {
         ...process.env,
         PATH: [...bundled, process.env.PATH].join(path.delimiter),
+        TEMP: this.#folders.temporary,
+        TMP: this.#folders.temporary,
         NODE_ENV: 'production',
         NO_COLOR: 'true',
         IMMICH_PORT: String(port),
