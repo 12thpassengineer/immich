@@ -42,6 +42,8 @@ const place = {
 const background = { keepInTray: false, startWithWindows: false };
 let state = { phase: isSetUp ? 'ready' : 'stopped', detail: '' };
 let admin;
+let isLockWanted = isSetUp;
+const isLocked = () => isLockWanted && !admin;
 let limitBytes = 565 * GIB;
 let folders = [
   { id: '1', paths: ['E:\\Photos\\Family'], photos: 12_481, videos: 312, bytes: 148 * GIB, readOnly: true, refreshedAt: 'x' },
@@ -69,7 +71,7 @@ const requireAdmin = () => {
 };
 
 const answers = {
-  load: () => ({ setupComplete: isSetUp, state, hasAdmin: isSetUp || undefined, resources: { cpus: 8, memoryMb: 8192, graphics: 'nvidia' }, assessment: undefined }),
+  load: () => ({ isLocked: isLocked(), isLockWanted, admin, setupComplete: isSetUp, state, hasAdmin: isSetUp || undefined, resources: { cpus: 8, memoryMb: 8192, graphics: 'nvidia' }, assessment: undefined }),
   getHardware: () => ({}),
   assess: async () => {
     await wait(700);
@@ -117,6 +119,15 @@ const answers = {
       throw new Error('That account is not an admin. Only the admin can manage photo folders.');
     }
     admin = {};
+    emit('lockChanged', { isLocked: false });
+  },
+  signOut: () => {
+    admin = undefined;
+    emit('lockChanged', { isLocked: isLocked() });
+  },
+  setLock: ({ isLocked: isWanted }) => {
+    requireAdmin();
+    isLockWanted = isWanted;
   },
   getFolders: () => {
     requireAdmin();

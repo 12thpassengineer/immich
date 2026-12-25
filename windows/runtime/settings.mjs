@@ -17,6 +17,10 @@ const defaults = {
   pendingFolders: [],
   resources: { cpus: 0, memoryMb: 0, graphics: null },
   lastNightlyAt: 0,
+  // Whether seeing and changing the settings needs the admin's sign-in.
+  isLocked: true,
+  hasAdmin: false,
+  signInCheck: null,
 };
 
 export const toForwardSlashes = (value) => value.replaceAll('\\', '/');

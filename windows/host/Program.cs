@@ -169,6 +169,10 @@ internal sealed class ImmichApp : ApplicationContext
     /// <summary>Removes the window instead of hiding it, which gives its memory back to Windows.</summary>
     private void CloseWindow()
     {
+        if (!_isQuitting)
+        {
+            _ = _engine.Call("signOut"); // whoever opens the window next has to sign in again
+        }
         _window?.CloseNow();
         _window?.Dispose();
         _window = null;
@@ -282,6 +286,7 @@ internal sealed class ImmichApp : ApplicationContext
                 return await GetHardware();
 
             case "pickFolder":
+                await _engine.Call("requireAccess");
                 return FolderPicker.Show(_window!, parameters.Text("title"), parameters.Text("start"));
 
             case "openImmich":
@@ -289,6 +294,7 @@ internal sealed class ImmichApp : ApplicationContext
                 return null;
 
             case "openFolder":
+                await _engine.Call("requireAccess");
                 var folder = parameters.Text("path");
                 if (Directory.Exists(folder))
                 {
@@ -304,6 +310,7 @@ internal sealed class ImmichApp : ApplicationContext
                 return new { keepInTray = _preferences.KeepInTray, startWithWindows = StartupEntry.IsEnabled() };
 
             case "setBackground":
+                await _engine.Call("requireAccess");
                 _preferences.SetKeepInTray(parameters.Get("keepInTray") is true);
                 StartupEntry.Set(parameters.Get("startWithWindows") is true);
                 _tray.Visible = _preferences.KeepInTray;

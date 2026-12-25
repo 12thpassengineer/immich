@@ -31,6 +31,19 @@ export class ImmichClient {
     return this.#session && this.#session.until > Date.now() ? this.#session.user : undefined;
   }
 
+  /** The sign-in ends after a while without use. */
+  extend() {
+    if (this.admin) {
+      this.#session.until = Date.now() + SIGN_IN_LASTS_MS;
+    }
+  }
+
+  /** While Immich is stopped there is no server to sign in to. This opens the settings, but not the photo folders. */
+  signInToSettings() {
+    this.#session = { until: Date.now() + SIGN_IN_LASTS_MS, user: {} };
+    return this.#session.user;
+  }
+
   async #call(method, route, body) {
     const token = this.#session?.token;
     let response;
@@ -61,10 +74,10 @@ export class ImmichClient {
   }
 
   #callAsAdmin(...args) {
-    if (!this.admin) {
+    if (!this.admin?.id) {
       throw new SignInRequired();
     }
-    this.#session.until = Date.now() + SIGN_IN_LASTS_MS;
+    this.extend();
     return this.#call(...args);
   }
 
@@ -84,16 +97,17 @@ export class ImmichClient {
     this.#session = { token: accessToken, until: Date.now() + SIGN_IN_LASTS_MS, user: { id: userId, name } };
     if (!isAdmin) {
       await this.signOut();
-      throw new Error('That account is not an admin. Only the admin can manage photo folders.');
+      throw new Error('That account is not an admin. Only the admin can open the settings.');
     }
     return this.#session.user;
   }
 
   async signOut() {
-    if (this.#session) {
+    const isKnownToServer = this.#session?.token;
+    if (isKnownToServer) {
       await this.#call('POST', '/auth/logout').catch(() => {});
-      this.#session = undefined;
     }
+    this.#session = undefined;
   }
 
   async getFolders() {

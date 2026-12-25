@@ -1,7 +1,7 @@
 import { call, on } from './bridge.js';
 import { ask } from './dialogs.js';
 import { h, icon } from './parts.js';
-import { PAGES } from './pages.js';
+import { PAGES, lockedPage } from './pages.js';
 import { showSetup } from './setup.js';
 
 // What every page may need. Kept up to date from the moment this file runs, so no event is missed.
@@ -17,14 +17,27 @@ on('state', (state) => {
   }
 });
 
+let refreshPages = () => {};
+on('lockChanged', async () => {
+  if (store.status && !isQuitting) {
+    store.status = await call('load');
+    refreshPages();
+  }
+});
+
 const showPages = () => {
   const main = h('main');
   let controller = new AbortController();
+  let current = PAGES[0];
+  const lock = h('button', { type: 'button', onclick: () => call('signOut') }, icon('lock'), 'Lock settings');
   const buttons = PAGES.map((page) => {
     const button = h('button', { type: 'button', onclick: () => open(page) }, icon(page.icon), page.name);
     return { page, button };
   });
   const open = (page) => {
+    current = page;
+    const { isLocked, isLockWanted, admin } = store.status;
+    lock.hidden = !isLockWanted || !admin;
     controller.abort();
     controller = new AbortController();
     for (const other of buttons) {
@@ -34,7 +47,7 @@ const showPages = () => {
         other.button.removeAttribute('aria-current');
       }
     }
-    main.replaceChildren(h('div', { class: 'page' }, page.render({ store, signal: controller.signal })));
+    main.replaceChildren(h('div', { class: 'page' }, (isLocked && page.isPrivate ? lockedPage : page.render)({ store, name: page.name, signal: controller.signal })));
     main.scrollTop = 0;
   };
   document.body.replaceChildren(
@@ -46,11 +59,13 @@ const showPages = () => {
         { class: 'rail', 'aria-label': 'Pages' },
         h('div', { class: 'brand' }, h('img', { src: 'logo.svg', alt: '' }), 'Immich'),
         h('ul', { class: 'pages' }, buttons.map(({ button }) => h('li', {}, button))),
+        h('div', { class: 'pages lock' }, lock),
       ),
       main,
     ),
   );
-  open(PAGES[0]);
+  refreshPages = () => open(current);
+  open(current);
 };
 
 const showQuitting = () => {
@@ -72,10 +87,10 @@ on('closeAsked', async () => {
   }
   const choice = await ask({
     title: 'Close Immich?',
-    text: "Phones and browsers can't connect while it is closed. You can also keep it running in the background, next to the clock.",
+    text: `Phones and browsers can't connect while it is closed.${store.status.isLocked ? '' : ' You can also keep it running in the background, next to the clock.'}`,
     buttons: [
       { label: 'Close Immich', value: 'quit', kind: 'primary' },
-      { label: 'Keep it running', value: 'background' },
+      ...(store.status.isLocked ? [] : [{ label: 'Keep it running', value: 'background' }]),
       { label: 'Cancel' },
     ],
   });

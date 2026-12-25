@@ -108,6 +108,19 @@ h2 {
   list-style: none;
 }
 
+.rail:has(.lock) {
+  display: flex;
+  flex-direction: column;
+}
+
+.lock {
+  margin-top: auto;
+}
+
+.pages button[hidden] {
+  display: none;
+}
+
 .pages button {
   display: flex;
   align-items: center;

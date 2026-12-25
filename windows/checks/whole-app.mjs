@@ -135,7 +135,44 @@ await assert.rejects(engine.call('getFolders'), { code: 'SIGN_IN_REQUIRED' });
 await assert.rejects(engine.call('addFolder', { path: samples, readOnly: false }), { code: 'SIGN_IN_REQUIRED' });
 await assert.rejects(engine.call('signIn', member), /not an admin/);
 await assert.rejects(engine.call('getFolders'), { code: 'SIGN_IN_REQUIRED' });
+
+// locked settings
+const lockedMethods = {
+  getStorage: {},
+  setStorageLimit: { bytes: 5 * GIB },
+  setResources: { cpus: 4, memoryMb: 8192, graphics: null },
+  restart: {},
+  completeSetup: { ...setup, mediaLocation: path.join(work, 'Elsewhere') },
+  describeLocation: { path: work },
+  analyseFolder: { path: mapped },
+  suggestLocation: { folders: [] },
+  setLock: { isLocked: false },
+  requireAccess: {},
+};
+const settingsFile = path.join(data, 'settings.json');
+const settingsBefore = await readFile(settingsFile, 'utf8');
+for (const [method, params] of Object.entries(lockedMethods)) {
+  await assert.rejects(engine.call(method, params), { code: 'SIGN_IN_REQUIRED' }, method);
+}
+assert.equal(await readFile(settingsFile, 'utf8'), settingsBefore, 'nothing was changed');
+const locked = await engine.call('load');
+assert.equal(locked.isLocked, true);
+assert.ok(!/photos|resources|mediaLocation|storageLimit/i.test(JSON.stringify({ ...locked, assessment: undefined })), 'no folders or limits are shown');
+await engine.call('stop');
+await assert.rejects(engine.call('signIn', { ...admin, password: 'wrong-password' }), /Incorrect/);
+await assert.rejects(engine.call('getStorage'), { code: 'SIGN_IN_REQUIRED' });
 await engine.call('signIn', admin);
+assert.equal((await engine.call('getStorage')).path, mediaLocation, 'the admin can open the settings while Immich is stopped');
+await assert.rejects(engine.call('getFolders'), { code: 'SIGN_IN_REQUIRED' });
+await engine.call('start');
+await engine.call('signIn', admin);
+await engine.call('setLock', { isLocked: false });
+await engine.call('signOut');
+assert.equal((await engine.call('getStorage')).path, mediaLocation, 'the lock is a choice');
+await assert.rejects(engine.call('setLock', { isLocked: true }), { code: 'SIGN_IN_REQUIRED' });
+await engine.call('signIn', admin);
+await engine.call('setLock', { isLocked: true });
+ok('locked settings can only be seen and changed by the admin');
 await assert.rejects(engine.call('addFolder', { path: path.join(mapped, 'Trip 2024'), readOnly: true }), /already included/);
 ok('only the admin can manage photo folders');
 
@@ -203,7 +240,9 @@ ok('closing stops everything');
 engine = startEngine(app, data);
 await engine.call('launch', { hardware });
 const reopened = await engine.call('load');
-assert.deepEqual([reopened.state.phase, reopened.hasAdmin, reopened.storageLimitBytes], ['ready', true, 3 * GIB]);
+assert.deepEqual([reopened.state.phase, reopened.hasAdmin, reopened.isLocked], ['ready', true, true]);
+await engine.call('signIn', admin);
+assert.equal((await engine.call('load')).storageLimitBytes, 3 * GIB);
 for (const { id, name, sha1 } of uploads) {
   assert.equal(hash(await api.call('GET', `/assets/${id}/original`, { raw: true })), sha1, name);
 }

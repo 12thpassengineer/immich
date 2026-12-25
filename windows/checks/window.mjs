@@ -201,9 +201,9 @@ await checkLayout(page, 'Photo folders');
 ok('the folder from setup is in Immich');
 
 // phones
-const callHost = (method) =>
+const callHost = (method, params = {}) =>
   page.evaluate(
-    (name) =>
+    ([name, values]) =>
       new Promise((resolve) => {
         const id = `check-${name}`;
         const listen = ({ data }) => {
@@ -213,9 +213,9 @@ const callHost = (method) =>
           }
         };
         window.chrome.webview.addEventListener('message', listen);
-        window.chrome.webview.postMessage({ id, method: name, params: {} });
+        window.chrome.webview.postMessage({ id, method: name, params: values });
       }),
-    method,
+    [method, params],
   );
 assert.equal((await callHost('allowPhones')).result, true);
 assert.equal((await callHost('getPhoneAccess')).result.isAllowed, true);
@@ -233,6 +233,22 @@ page = await connect();
 await heading(page, 'Immich is running');
 assert.equal(powershell('@(Get-Process Immich).Count'), '1', 'opening it twice shows the same one');
 ok('it keeps running in the tray, and opening it again brings the window back');
+
+// locked after the window was closed
+for (const name of ['Photo folders', 'Storage', 'Performance', 'Background', 'Security']) {
+  await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
+  await page.getByText('Settings are locked').waitFor();
+}
+assert.ok(!(await page.locator('body').innerText()).includes(work), 'no folder is shown');
+for (const [method, params] of [['setBackground', { keepInTray: false }], ['pickFolder', {}], ['openFolder', { path: work }]]) {
+  assert.equal((await callHost(method, params)).code, 'SIGN_IN_REQUIRED', method);
+}
+await checkLayout(page, 'Locked');
+await page.getByLabel('Email').fill('admin@example.com');
+await page.getByLabel('Password').fill('admin-password');
+await page.getByRole('button', { name: 'Sign in' }).click();
+await page.getByRole('checkbox', { name: 'Lock settings' }).waitFor();
+ok('settings are locked again once the window has been closed');
 
 // changing the limits later
 await page.getByRole('button', { name: 'Performance' }).click();

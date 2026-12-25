@@ -22,6 +22,7 @@ const ICONS = {
   drive: '\uEDA2',
   speed: '\uEC4A',
   background: '\uE7E8',
+  lock: '\uE72E',
   good: '\uE73E',
   warn: '\uE7BA',
   bad: '\uE711',

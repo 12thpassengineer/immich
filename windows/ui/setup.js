@@ -240,6 +240,7 @@ const accountStep = ({ store, onDone, signal }) => {
   const retry = actionButton({ label: 'Try again', busy: 'Starting', report }, () => call('start'));
   const submit = h('button', { class: 'button primary', type: 'submit' }, 'Create account');
   let whenReady = Promise.withResolvers();
+  let isLocked = true;
 
   const showState = ({ phase, detail }) => {
     progress.textContent = phase === 'ready' ? 'Immich is running.' : phase === 'failed' ? '' : `Immich is starting. ${detail}`;
@@ -263,6 +264,9 @@ const accountStep = ({ store, onDone, signal }) => {
     field('Email', { name: 'email', type: 'email', autocomplete: 'off' }),
     field('Password, at least 8 characters', { name: 'password', type: 'password', minlength: '8', autocomplete: 'new-password' }),
     field('Password again', { name: 'repeated', type: 'password', minlength: '8', autocomplete: 'new-password' }),
+    checkbox({ label: 'Lock settings', note: 'This window then asks for this sign-in before it shows or changes settings and folders.', checked: true }, (value) => {
+      isLocked = value;
+    }),
     element,
     h('div', { class: 'actions' }, submit, retry),
     progress,
@@ -280,7 +284,7 @@ const accountStep = ({ store, onDone, signal }) => {
     submit.textContent = 'Creating account';
     try {
       await whenReady.promise;
-      await onDone(await call('createAdmin', account));
+      await onDone(await call('createAdmin', { ...account, isLocked }));
     } catch (error) {
       report(error.message);
     } finally {

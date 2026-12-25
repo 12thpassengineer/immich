@@ -5,10 +5,11 @@ import { createRequire } from 'node:module';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { HIDDEN_REASON, createSignInCheck, guard, passesSignInCheck } from './access.mjs';
 import { createChannel } from './channel.mjs';
 import { analyseFolder, findMediaLocationProblem, findPhotoFolderProblem, getDrive, isInside } from './folders.mjs';
 import { getGraphicsEnv, testGraphics } from './graphics.mjs';
-import { ImmichClient } from './immich.mjs';
+import { ImmichClient, SignInRequired } from './immich.mjs';
 import { assess, pickGraphics, planResources, suggestLocation } from './machine.mjs';
 import { planDailyWork } from './schedule.mjs';
 import { Services, isPortFree } from './services.mjs';
@@ -30,7 +31,22 @@ let assessment;
 let isAssessmentFailed = false;
 let nightlyTimer;
 
-const services = new Services({ app, data, onState: (state) => channel.emit('state', state) });
+const isLocked = () => {
+  const { setupComplete, hasAdmin, isLocked: isWanted } = settings.values;
+  return setupComplete && hasAdmin && isWanted && !client.admin;
+};
+let wasLocked;
+const announceLock = () => {
+  if (isLocked() !== wasLocked) {
+    wasLocked = isLocked();
+    channel.emit('lockChanged', { isLocked: wasLocked });
+  }
+};
+
+// The reason for a problem can name folders.
+const describeState = ({ phase, detail }) => ({ phase, detail: phase === 'failed' && isLocked() ? HIDDEN_REASON : detail });
+
+const services = new Services({ app, data, onState: (state) => channel.emit('state', describeState(state)) });
 
 const readMediaTypes = async () => JSON.parse(await readFile(path.join(import.meta.dirname, 'media-types.json'), 'utf8'));
 
@@ -140,6 +156,9 @@ const start = async () => {
   clearTimeout(nightlyTimer);
   nightlyTimer = setTimeout(() => void settings.update({ lastNightlyAt: Date.now() }), nightlyAt - Date.now());
   nightlyTimer.unref();
+  if (!settings.values.hasAdmin && (await client.hasAdmin())) {
+    await settings.update({ hasAdmin: true });
+  }
 };
 
 const getAddresses = () =>
@@ -175,12 +194,11 @@ const methods = {
     const { setupComplete, mediaLocation, storageLimitBytes, resources, port, pendingFolders } = settings.values;
     return {
       setupComplete,
-      mediaLocation,
-      storageLimitBytes,
-      resources,
-      pendingFolders,
+      ...(!isLocked() && { mediaLocation, storageLimitBytes, resources, pendingFolders }),
+      isLocked: isLocked(),
+      isLockWanted: settings.values.isLocked,
       url: `http://localhost:${port}`,
-      state: services.state,
+      state: describeState(services.state),
       hasAdmin: services.isReady ? await client.hasAdmin().catch(() => {}) : undefined,
       admin: client.admin,
       assessment,
@@ -256,8 +274,9 @@ const methods = {
     await start();
   },
 
-  createAdmin: async (account) => {
+  createAdmin: async ({ isLocked: isWanted = true, ...account }) => {
     await client.createAdmin(account);
+    await settings.update({ hasAdmin: true, isLocked: isWanted, signInCheck: await createSignInCheck(account) });
     const problems = [];
     for (const folder of settings.values.pendingFolders) {
       await addFolder(folder).catch((error) => problems.push(`${folder.path}: ${error.message}`));
@@ -266,8 +285,35 @@ const methods = {
     return { problems };
   },
 
-  signIn: (account) => client.signIn(account),
+  signIn: async (account) => {
+    if (services.isReady) {
+      const user = await client.signIn(account);
+      await settings.update({ hasAdmin: true, signInCheck: await createSignInCheck(account) });
+      return user;
+    }
+    if (services.state.phase === 'starting' || services.state.phase === 'stopping') {
+      throw new Error('Immich is busy. Try again in a moment.');
+    }
+    const { signInCheck } = settings.values;
+    if (!signInCheck) {
+      throw new Error('Start Immich first, then sign in.');
+    }
+    if (!(await passesSignInCheck(signInCheck, account))) {
+      throw new Error('Incorrect email or password');
+    }
+    return client.signInToSettings();
+  },
   signOut: () => client.signOut(),
+
+  /** Asked by Immich.exe before it does something itself that the lock covers. */
+  requireAccess: () => {},
+
+  setLock: async ({ isLocked: isWanted }) => {
+    if (!client.admin) {
+      throw new SignInRequired();
+    }
+    await settings.update({ isLocked: isWanted === true });
+  },
 
   getFolders,
   addFolder,
@@ -305,14 +351,18 @@ const quit = async () => {
 };
 
 await settings.load();
+wasLocked = isLocked();
 if (settings.values.setupComplete) {
   services.state = { phase: 'starting', detail: 'Checking this PC' };
 }
 
+// A sign-in also ends by itself, after a while without use.
+setInterval(announceLock, 10_000).unref();
+
 const channel = createChannel({
   input: process.stdin,
   output: process.stdout,
-  methods: { ...methods, quit },
+  methods: guard({ ...methods, quit }, { isLocked, onUse: () => client.extend(), onDone: announceLock }),
   onClose: () => void quit(),
 });
 

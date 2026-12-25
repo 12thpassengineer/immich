@@ -88,9 +88,10 @@ const homePage = ({ store, signal }) => {
   let shown;
 
   const showDetails = async () => {
-    const [phone, storage] = await Promise.all([createPhoneHelp(report), call('getStorage')]);
+    const { isLocked } = store.status;
+    const [phone, storage] = await Promise.all([createPhoneHelp(report), !isLocked && call('getStorage')]);
     if (!signal.aborted && shown === 'ready') {
-      details.replaceChildren(phone, h('section', {}, h('h2', {}, 'Storage'), createDriveMap(storage).element));
+      details.replaceChildren(phone, !storage ? '' : h('section', {}, h('h2', {}, 'Storage'), createDriveMap(storage).element));
     }
   };
   const start = () => actionButton({ label: shown === 'failed' ? 'Try again' : 'Start Immich', busy: 'Starting', kind: 'primary', report }, () => call('start'));
@@ -142,6 +143,45 @@ const createSignIn = (onSignedIn) => {
     }
   });
   return form;
+};
+
+/** Stands in for every page with settings while they are locked. */
+export const lockedPage = ({ name }) => [
+  h('h1', {}, name),
+  h('p', { class: 'intro' }, 'Settings are locked. Sign in as the admin to see and change them.'),
+  createSignIn(() => {}), // the engine says when the lock opens
+];
+
+const securityPage = ({ store }) => {
+  const content = h('div', { class: 'stack' });
+  const { element, report } = createReport();
+  const show = () =>
+    content.replaceChildren(
+      checkbox(
+        {
+          label: 'Lock settings',
+          note: 'Seeing or changing the settings and folders in this window then needs the admin sign-in. They lock again when the window closes, or after 30 minutes without use.',
+          checked: store.status.isLockWanted,
+        },
+        async (isLocked, input) => {
+          report('');
+          try {
+            await call('setLock', { isLocked });
+            store.status.isLockWanted = isLocked;
+          } catch (error) {
+            input.checked = !isLocked;
+            if (error.code === 'SIGN_IN_REQUIRED') {
+              content.replaceChildren(h('p', {}, 'Sign in as the admin to change this.'), createSignIn(show));
+            } else {
+              report(error.message);
+            }
+          }
+        },
+      ),
+      h('p', { class: 'notice' }, 'The lock covers this window. Someone using your Windows account can still open the photo files in File Explorer.'),
+    );
+  show();
+  return [h('h1', {}, 'Security'), h('p', { class: 'intro' }, 'Choose who can open the settings on this PC.'), content, element];
 };
 
 const foldersPage = ({ signal }) => {
@@ -339,8 +379,9 @@ const backgroundPage = () => {
 
 export const PAGES = [
   { name: 'Home', icon: 'home', render: homePage },
-  { name: 'Photo folders', icon: 'folder', render: foldersPage },
-  { name: 'Storage', icon: 'drive', render: storagePage },
-  { name: 'Performance', icon: 'speed', render: performancePage },
-  { name: 'Background', icon: 'background', render: backgroundPage },
+  { name: 'Photo folders', icon: 'folder', isPrivate: true, render: foldersPage },
+  { name: 'Storage', icon: 'drive', isPrivate: true, render: storagePage },
+  { name: 'Performance', icon: 'speed', isPrivate: true, render: performancePage },
+  { name: 'Background', icon: 'background', isPrivate: true, render: backgroundPage },
+  { name: 'Security', icon: 'lock', isPrivate: true, render: securityPage },
 ];
