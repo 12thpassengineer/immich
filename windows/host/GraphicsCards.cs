@@ -8,6 +8,7 @@ namespace ImmichForWindows;
 internal static class GraphicsCards
 {
     private const uint SoftwareAdapter = 2;
+    private const uint Microsoft = 0x1414; // stands in when there is no graphics card
 
     public static object[] Find()
     {
@@ -21,7 +22,7 @@ internal static class GraphicsCards
         for (uint index = 0; factory.EnumAdapters1(index, out var adapter) >= 0; index++)
         {
             adapter.GetDesc1(out var description);
-            if ((description.Flags & SoftwareAdapter) == 0)
+            if ((description.Flags & SoftwareAdapter) == 0 && description.VendorId != Microsoft)
             {
                 // Without the index, which changes when a screen or a dock is connected.
                 var model = $"{description.VendorId:x4}-{description.DeviceId:x4}";

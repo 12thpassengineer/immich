@@ -45,13 +45,26 @@ const connect = () =>
     return page;
   }, 60);
 
-/** Chooses a folder in the real Windows dialog, by typing its path. */
+/** Fills in the real Windows folder dialog and presses its button. */
 const chooseFolder = (title, folder) =>
-  until(`the dialog "${title}"`, () => {
-    const typed = folder.replaceAll(/[+^%~(){}[\]]/g, '{$&}').replaceAll("'", "''");
-    return powershell(`$shell = New-Object -ComObject WScript.Shell
-      if ($shell.AppActivate('${title}')) { Start-Sleep -Milliseconds 700; $shell.SendKeys('${typed}{ENTER}'); 'typed' }`);
-  });
+  until(
+    `the dialog "${title}"`,
+    () =>
+      powershell(`Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $element = [System.Windows.Automation.AutomationElement]
+        function Find($parent, $property, $value) {
+          $parent.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($property, $value)))
+        }
+        $dialog = Find $element::RootElement $element::NameProperty '${title}'
+        if ($dialog) {
+          $field = Find $dialog $element::AutomationIdProperty '1152'
+          $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('${folder.replaceAll("'", "''")}')
+          $button = Find $dialog $element::AutomationIdProperty '1'
+          $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          'chosen'
+        }`) === 'chosen',
+    30,
+  );
 
 const heading = (page, name, timeout = 30_000) =>
   page.getByRole('heading', { level: 1, name }).waitFor({ timeout });
