@@ -8,7 +8,7 @@ CREATE EXTENSION "vector";
 
 CREATE TABLE smart_search (id int PRIMARY KEY, embedding halfvec(512) NOT NULL);
 INSERT INTO smart_search
-SELECT id, (SELECT array_agg(random() + id * 0) FROM generate_series(1, 512))::real[]::halfvec(512)
+SELECT id, (SELECT array_agg(random() + id * dimension * 0) FROM generate_series(1, 512) dimension)::real[]::halfvec(512)
 FROM generate_series(1, 2000) id;
 CREATE INDEX clip_index ON smart_search USING hnsw (embedding halfvec_cosine_ops) WITH (ef_construction = 300, m = 16);
 ANALYZE smart_search;

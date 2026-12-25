@@ -8,10 +8,6 @@ on:
       - 'windows/checks/**'
       - '.github/workflows/windows-feasibility.yml'
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
@@ -114,7 +110,7 @@ jobs:
           rustup toolchain install $env:RUST_VERSION --profile minimal
           $env:RUSTUP_TOOLCHAIN = "$env:RUST_VERSION-x86_64-pc-windows-msvc"
           npm install --global "pnpm@$env:PNPM_VERSION"
-          pnpm install --frozen-lockfile --pm-on-fail=ignore
+          pnpm install --frozen-lockfile --pm-on-fail=ignore --config.strict-dep-builds=false
           pnpm --pm-on-fail=ignore run build
           Get-ChildItem dist
 
