@@ -49,8 +49,16 @@ jobs:
           github_token: ${{ github.token }}
       - name: Test
         shell: bash
-        run: mise run //server:ci-unit
-
+        run: |
+          mise run //server:install
+          mise run //:plugins
+          mise run //native:node:build
+          failed=''
+          mise run //server:format || failed="$failed format"
+          mise run //server:lint || failed="$failed lint"
+          mise run //server:check || failed="$failed types"
+          mise run //server:test --run || failed="$failed tests"
+          if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
   server:
     name: Server and website
     runs-on: windows-latest

@@ -75,7 +75,11 @@ export const getHostStorage = async ({ user, storage }: HostStorageRepos) => {
   return { used, total, spare, available: Math.max(0, Math.min(total - used, spare)) };
 };
 
-export const requireHostStorage = async (repos: HostStorageRepos, size: number, { isStored }: { isStored: boolean }) => {
+export const requireHostStorage = async (
+  repos: HostStorageRepos,
+  size: number,
+  { isStored }: { isStored: boolean },
+) => {
   const hostStorage = await getHostStorage(repos);
   if (!hostStorage) {
     return;
