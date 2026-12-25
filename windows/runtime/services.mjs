@@ -1,7 +1,7 @@
 // Starts the database, the job queue and Immich's server, and stops them in the opposite order.
 import { execFile, spawn } from 'node:child_process';
 import { closeSync, createWriteStream, existsSync, openSync } from 'node:fs';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -42,6 +42,7 @@ export class Services {
   #app;
   #folders;
   #onState;
+  #databaseProcess;
   #queue;
   #server;
   #secrets;
@@ -200,7 +201,11 @@ export class Services {
     this.database = undefined;
     if (existsSync(this.#folders.database)) {
       await this.#stopDatabase();
+    } else if (this.#databaseProcess) {
+      // Its folder is gone, for example because the vault closed. It repairs itself at the next start.
+      await run('taskkill', ['/PID', String(this.#databaseProcess), '/T', '/F']).catch(() => {});
     }
+    this.#databaseProcess = undefined;
   }
 
   #watchForCrash(server) {
@@ -226,7 +231,9 @@ export class Services {
     if (size > MAX_LOG_BYTES) {
       await rename(file, `${file}.old`);
     }
-    return createWriteStream(file, { flags: 'a' });
+    const log = createWriteStream(file, { flags: 'a' });
+    log.on('error', () => {}); // a log that can't be written must never be the reason Immich stops
+    return log;
   }
 
   #postgres(name) {
@@ -276,6 +283,8 @@ export class Services {
     if (code !== 0) {
       throw new Error(`The database did not start. The reason is in ${log}`);
     }
+    const [processId] = (await readFile(path.join(this.#folders.database, 'postmaster.pid'), 'utf8')).split('\n');
+    this.#databaseProcess = Number(processId);
 
     const connection = ['--host', '127.0.0.1', '--port', String(port), '--username', 'postgres'];
     const env = { ...process.env, PGPASSWORD: password };
