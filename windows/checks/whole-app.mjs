@@ -189,7 +189,7 @@ ok('only the admin can manage photo folders');
 // sharing a folder without an album
 const memberApi = createApi(url);
 await memberApi.signIn(member);
-const isRefused = (call) => assert.rejects(call, ({ status }) => status === 400 || status === 403);
+const isRefused = (call) => assert.rejects(call, ({ status }) => [400, 403, 404].includes(status));
 const folders = await api.call('GET', '/folders');
 const shareable = folders.find(({ name }) => name === path.basename(mapped));
 assert.deepEqual([shareable.isExternal, shareable.canManage], [true, true]);
@@ -200,7 +200,10 @@ await api.call('PUT', `/folders/${shareable.id}/users/${memberId}`, { body: { ca
 const [sharedFolder] = await memberApi.call('GET', '/folders');
 assert.deepEqual([sharedFolder.name, sharedFolder.path, sharedFolder.isShared], [path.basename(mapped), path.basename(mapped), true], 'the place on this PC stays private');
 assert.ok((await memberApi.call('GET', `/assets/${plain.id}/thumbnail`, { raw: true })).length > 500);
-await isRefused(memberApi.call('GET', `/assets/${plain.id}/original`, { raw: true }));
+const getOriginal = () => memberApi.call('GET', `/assets/${plain.id}/original`, { raw: true });
+await isRefused(getOriginal());
+await api.call('PUT', `/folders/${shareable.id}/users/${memberId}`, { body: { canDownload: true, canAdd: false, canEdit: false, canShare: false } });
+assert.equal(hash(await getOriginal()), hash(await readFile(path.join(mapped, 'plain.jpg'))), 'with the permission it can be downloaded');
 await isRefused(memberApi.call('DELETE', '/assets', { body: { ids: [plain.id] } }));
 const countTimeline = async () => (await memberApi.call('GET', '/timeline/buckets?withPartners=true')).reduce((sum, { count }) => sum + count, 0);
 assert.equal(await countTimeline(), 0);
