@@ -24,6 +24,13 @@ const changes: [string, Change][] = [
   ['add a folder', (sut, photo) => sut.mkdirSync(join(dirname(photo), 'new'))],
 ];
 
+const used = 100;
+
+const newRepos = (available: number) => ({
+  user: { getTotalUsage: () => Promise.resolve(used) },
+  storage: { checkDiskUsage: () => Promise.resolve({ available, free: available, total: 10_000 }) },
+});
+
 describe('host policy', () => {
   let root: string;
   let media: string;
@@ -40,11 +47,6 @@ describe('host policy', () => {
     vi.stubEnv('IMMICH_MEDIA_LOCATION', media);
     clearEnvCache();
   };
-
-  const newRepos = (used: number, available: number) => ({
-    user: { getTotalUsage: () => Promise.resolve(used) },
-    storage: { checkDiskUsage: () => Promise.resolve({ available, free: available, total: 10_000 }) },
-  });
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'host-policy-'));
@@ -102,7 +104,9 @@ describe('host policy', () => {
       usePolicy();
       const { mtimeMs } = statSync(photo);
 
-      await expect(async () => change(sut, photo, other)).rejects.toThrow('EROFS');
+      await expect(async () => {
+        await change(sut, photo, other);
+      }).rejects.toThrow('EROFS');
 
       expect(readdirSync(outside)).toEqual(['photo.jpg']);
       expect(readFileSync(photo, 'utf8')).toBe('original');
@@ -121,14 +125,14 @@ describe('host policy', () => {
 
   describe('getHostStorage', () => {
     it('should report nothing without a policy', async () => {
-      await expect(getHostStorage(newRepos(100, 1000))).resolves.toBeUndefined();
+      await expect(getHostStorage(newRepos(1000))).resolves.toBeUndefined();
     });
 
     it('should report the limit', async () => {
       usePolicy({ storageLimitInBytes: 500 });
 
-      await expect(getHostStorage(newRepos(100, 1000))).resolves.toEqual({
-        used: 100,
+      await expect(getHostStorage(newRepos(1000))).resolves.toEqual({
+        used,
         total: 500,
         spare: 1000,
         available: 400,
@@ -138,7 +142,7 @@ describe('host policy', () => {
     it('should not offer more than the disk has', async () => {
       usePolicy({ storageLimitInBytes: 500, reservedInBytes: 50 });
 
-      await expect(getHostStorage(newRepos(100, 200))).resolves.toMatchObject({ total: 500, available: 150 });
+      await expect(getHostStorage(newRepos(200))).resolves.toMatchObject({ total: 500, available: 150 });
     });
   });
 
@@ -149,7 +153,7 @@ describe('host policy', () => {
     ])('should allow $name', async ({ limit, size, available }) => {
       usePolicy({ storageLimitInBytes: limit });
 
-      await expect(requireHostStorage(newRepos(100, available), size, { isStored: false })).resolves.toBeUndefined();
+      await expect(requireHostStorage(newRepos(available), size, { isStored: false })).resolves.toBeUndefined();
     });
 
     it.each([
@@ -160,7 +164,7 @@ describe('host policy', () => {
     ])('should refuse $name', async ({ limit, size, available, isStored }) => {
       usePolicy({ storageLimitInBytes: limit, reservedInBytes: 50 });
 
-      await expect(requireHostStorage(newRepos(100, available), size, { isStored })).rejects.toThrow(
+      await expect(requireHostStorage(newRepos(available), size, { isStored })).rejects.toThrow(
         'Quota has been exceeded!',
       );
     });

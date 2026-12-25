@@ -12,6 +12,11 @@ on:
       - 'packages/**'
       - '.github/workflows/windows-app.yml'
 
+# a newer push replaces the run of an older one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   actions: read
@@ -344,6 +349,8 @@ jobs:
           if (-not (Test-Path $compiler)) { choco install innosetup --yes --no-progress }
           & $compiler /Qp "/DApp=$env:RUNNER_TEMP\Immich" "/O$env:RUNNER_TEMP\installer" windows\installer.iss
           Get-ChildItem "$env:RUNNER_TEMP\installer" | ForEach-Object { '{0} {1:n0} MB' -f $_.Name, ($_.Length / 1MB) }
+      - name: Install and uninstall it
+        run: windows\checks\installer.ps1 -Setup "$env:RUNNER_TEMP\installer\Immich-Setup.exe" -Data "$env:RUNNER_TEMP\work\Window data"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Immich-Setup

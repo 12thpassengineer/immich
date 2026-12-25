@@ -258,6 +258,7 @@ const accountStep = ({ store, onDone, signal }) => {
     element,
     h('div', { class: 'actions' }, submit, retry),
     progress,
+    h('p', { class: 'note' }, 'If Windows asks whether Node.js may use your network, choose Allow, so phones can connect. Node.js is the program that runs Immich.'),
   );
   form.addEventListener('submit', async (event) => {
     event.preventDefault();

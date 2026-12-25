@@ -90,9 +90,19 @@ internal sealed class ImmichApp : ApplicationContext
 
     private async Task Launch()
     {
+        object? hardware = null;
         try
         {
-            await _engine.Call("launch", new { hardware = await GetHardware() });
+            hardware = await GetHardware();
+        }
+        catch (Exception error)
+        {
+            // Immich can still start without knowing the hardware; it then uses no graphics card.
+            Trace.WriteLine(error);
+        }
+        try
+        {
+            await _engine.Call("launch", new { hardware });
         }
         catch (Exception error)
         {

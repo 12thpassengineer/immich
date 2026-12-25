@@ -1,6 +1,6 @@
 // The part of the app without a window. Immich.exe starts it and talks to it through its input and output.
 // Usage: node engine.mjs --data <folder for the database, settings and logs>
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
@@ -159,7 +159,9 @@ const assessHardware = async ({ hardware }) => {
 const methods = {
   /** What the app does when it opens, with or without its window. */
   launch: async ({ hardware }) => {
-    await assessHardware({ hardware });
+    if (hardware) {
+      await assessHardware({ hardware }).catch((error) => console.error(error));
+    }
     if (settings.values.setupComplete) {
       await start();
     }
@@ -297,6 +299,11 @@ const quit = async () => {
   process.exit(0);
 };
 
+await settings.load();
+if (settings.values.setupComplete) {
+  services.state = { phase: 'starting', detail: 'Checking this PC' };
+}
+
 const channel = createChannel({
   input: process.stdin,
   output: process.stdout,
@@ -304,6 +311,3 @@ const channel = createChannel({
   onClose: () => void quit(),
 });
 
-await access(data).catch(() => mkdir(data, { recursive: true }));
-await settings.load();
-channel.emit('loaded', {});

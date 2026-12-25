@@ -12,6 +12,7 @@ internal static class GraphicsCards
     public static object[] Find()
     {
         var cards = new List<object>();
+        var seen = new Dictionary<string, int>();
         var factoryId = typeof(IDXGIFactory1).GUID;
         if (CreateDXGIFactory1(ref factoryId, out var factory) < 0)
         {
@@ -22,9 +23,12 @@ internal static class GraphicsCards
             adapter.GetDesc1(out var description);
             if ((description.Flags & SoftwareAdapter) == 0)
             {
+                // Without the index, which changes when a screen or a dock is connected.
+                var model = $"{description.VendorId:x4}-{description.DeviceId:x4}";
+                seen[model] = seen.TryGetValue(model, out var count) ? count + 1 : 1;
                 cards.Add(new
                 {
-                    id = $"{description.VendorId:x4}-{description.DeviceId:x4}-{index}",
+                    id = $"{model}-{seen[model]}",
                     index,
                     name = description.Description.Replace("(R)", "").Replace("(TM)", "").Trim(),
                     vendorId = description.VendorId,

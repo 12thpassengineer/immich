@@ -72,19 +72,29 @@ internal static class PhoneAccess
     private static readonly Guid NetworkListManager = new("DCB00C01-570F-4A9B-8D69-199FDBA5723B");
 
     /// <summary>Whether phones are allowed, and whether Windows treats this network as public, where they are not.</summary>
-    public static object Describe(string program) => new { isAllowed = HasRule(program), isPublicNetwork = IsPublicNetwork() };
+    public static object Describe(string program) => new { isAllowed = IsAllowed(program), isPublicNetwork = IsPublicNetwork() };
 
-    private static bool HasRule(string program)
+    /// <summary>Counts rules from Windows' own question too. A rule that blocks wins over one that allows.</summary>
+    private static bool IsAllowed(string program)
     {
+        const int inbound = 1;
+        const int block = 0;
+        var isAllowed = false;
         dynamic policy = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2"));
         foreach (dynamic rule in policy.Rules)
         {
-            if ((string)rule.Name == RuleName && string.Equals((string)rule.ApplicationName, program, StringComparison.OrdinalIgnoreCase))
+            if ((int)rule.Direction != inbound || !(bool)rule.Enabled
+                || !string.Equals((string)rule.ApplicationName, program, StringComparison.OrdinalIgnoreCase))
             {
-                return true;
+                continue;
             }
+            if ((int)rule.Action == block)
+            {
+                return false;
+            }
+            isAllowed = true;
         }
-        return false;
+        return isAllowed;
     }
 
     private static bool IsPublicNetwork()
@@ -132,7 +142,7 @@ internal static class PhoneAccess
         {
             return false; // the user said no
         }
-        return HasRule(program);
+        return IsAllowed(program);
     }
 }
 
