@@ -52,7 +52,12 @@ const newLibraryFolder = async (ctx: ReturnType<typeof setup>['ctx'], owner: Aut
     exclusionPatterns: [],
   });
   const newPhoto = async (originalPath: string) => {
-    const { asset } = await ctx.newAsset({ ownerId: owner.user.id, libraryId: library.id, originalPath, isExternal: true });
+    const { asset } = await ctx.newAsset({
+      ownerId: owner.user.id,
+      libraryId: library.id,
+      originalPath,
+      isExternal: true,
+    });
     await ctx.newExif({ assetId: asset.id, make: 'Canon' });
     await ctx.get(FolderRepository).syncLibrary(library.id);
     return asset;
@@ -70,7 +75,7 @@ const getBuckets = (auth: Auth, dto: { withPartners?: boolean; folderId?: string
   return sut.getTimeBuckets(auth, dto);
 };
 const countPhotos = async (auth: Auth, dto: { withPartners?: boolean; folderId?: string }) =>
-  (await getBuckets(auth, dto)).reduce((sum, { count }) => sum + Number(count), 0);
+  (await getBuckets(auth, dto)).reduce((sum, { count }) => sum + count, 0);
 
 beforeAll(async () => {
   database = await getKyselyDB();
@@ -149,9 +154,9 @@ describe(FolderService.name, () => {
       await sut.setUser(admin, goa.id, other.user.id, { ...VIEW, canShare: true });
 
       const { user: fourth } = await ctx.newUser();
-      await expect(
-        sut.setUser(other, goa.id, fourth.id, { ...VIEW, canDownload: true }),
-      ).rejects.toThrow('permissions that you have');
+      await expect(sut.setUser(other, goa.id, fourth.id, { ...VIEW, canDownload: true })).rejects.toThrow(
+        'permissions that you have',
+      );
       await sut.setUser(other, goa.id, fourth.id, VIEW);
       await expect(sut.getUsers(factory.auth({ user: fourth }), goa.id)).rejects.toThrow('folder.share');
     });

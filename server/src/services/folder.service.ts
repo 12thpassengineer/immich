@@ -51,8 +51,8 @@ export class FolderService extends BaseService {
         canView: isOwner || isShared,
         canManage: canManage || canShare === true,
         inTimeline: folder.inTimeline ?? null,
-        assetCount: Number(folder.assetCount ?? 0),
-        userCount: Number(folder.userCount ?? 0),
+        assetCount: (folder.assetCount ?? 0),
+        userCount: (folder.userCount ?? 0),
         permissions: isOwner
           ? { ...EVERYTHING, canAdd: !isExternal, canShare: canManage || canShare === true }
           : {
@@ -76,7 +76,11 @@ export class FolderService extends BaseService {
       ownerId = parent.ownerId;
     }
 
-    const { id } = await this.folderRepository.create({ ownerId, name, parent: parentId ? { id: parentId } : undefined });
+    const { id } = await this.folderRepository.create({
+      ownerId,
+      name,
+      parent: parentId ? { id: parentId } : undefined,
+    });
     await this.notify(auth, { id, ownerId });
     const folders = await this.getAll(auth);
     return folders.find((folder) => folder.id === id)!;
@@ -86,7 +90,8 @@ export class FolderService extends BaseService {
     const folder = await this.requireOwnUploadFolder(auth, id);
     const folders = await this.folderRepository.getAll(auth.user.id, { withLibraries: false });
     const isTaken = folders.some((other) => {
-      const isSibling = other.ownerId === auth.user.id && other.libraryId === null && other.parentId === folder.parentId;
+      const isSibling =
+        other.ownerId === auth.user.id && other.libraryId === null && other.parentId === folder.parentId;
       return isSibling && other.id !== id && other.name === name;
     });
     if (isTaken) {

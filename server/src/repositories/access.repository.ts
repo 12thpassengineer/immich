@@ -306,10 +306,7 @@ class AssetAccess {
       .innerJoin('folder', 'folder.id', 'folder_asset.folderId')
       .select(['asset.id', 'asset.livePhotoVideoId'])
       .where((eb) =>
-        eb.or([
-          eb('asset.id', '=', anyUuid([...assetIds])),
-          eb('asset.livePhotoVideoId', '=', anyUuid([...assetIds])),
-        ]),
+        eb.or([eb('asset.id', '=', anyUuid([...assetIds])), eb('asset.livePhotoVideoId', '=', anyUuid([...assetIds]))]),
       )
       .where('asset.deletedAt', 'is', null)
       .where('asset.visibility', 'in', [sql.lit(AssetVisibility.Timeline), sql.lit(AssetVisibility.Hidden)])

@@ -1909,6 +1909,60 @@ export type FaceDto = {
     /** Face ID */
     id: string;
 };
+export type FolderPermissionsDto = {
+    /** Can add photos */
+    canAdd: boolean;
+    /** Can download originals */
+    canDownload: boolean;
+    /** Can edit and delete photos */
+    canEdit: boolean;
+    /** Can share the folder with others */
+    canShare: boolean;
+};
+export type FolderResponseDto = {
+    /** Number of photos and videos directly in the folder */
+    assetCount: number;
+    /** Can manage who the folder is shared with */
+    canManage: boolean;
+    /** Can view the photos in the folder */
+    canView: boolean;
+    /** Folder ID */
+    id: string;
+    /** Shown in the timeline of the user, or null if that does not apply */
+    inTimeline: boolean | null;
+    /** Is part of an external library */
+    isExternal: boolean;
+    /** Is shared with the user by someone else */
+    isShared: boolean;
+    /** Folder name */
+    name: string;
+    owner: UserResponseDto;
+    /** Parent folder ID, if the user can see the parent */
+    parentId: string | null;
+    /** Path of the folder */
+    path: string;
+    permissions: FolderPermissionsDto;
+    /** Number of users the folder is shared with */
+    userCount: number;
+};
+export type FolderCreateDto = {
+    /** Folder name */
+    name: string;
+    /** Parent folder ID */
+    parentId?: string;
+};
+export type FolderUpdateDto = {
+    /** Folder name */
+    name: string;
+};
+export type FolderTimelineDto = {
+    /** Show the folder in the timeline */
+    inTimeline: boolean;
+};
+export type FolderUserResponseDto = {
+    permissions: FolderPermissionsDto;
+    user: UserResponseDto;
+};
 export type QueueStatisticsDto = {
     /** Number of active jobs */
     active: number;
@@ -3047,6 +3101,26 @@ export type ServerFeaturesDto = {
     smartSearch: boolean;
     /** Whether trash feature is enabled */
     trash: boolean;
+};
+export type HostUsageDto = {
+    /** Share of the processor Immich may use */
+    cpuLimitPercent: number;
+    /** Share of the processor in use by Immich */
+    cpuPercent: number;
+    /** Share of the graphics card Immich may use, or null without a graphics card */
+    graphicsLimitPercent: number | null;
+    /** Share of the graphics card in use by Immich */
+    graphicsPercent: number;
+    /** Memory in use by Immich, in bytes */
+    memoryBytes: number;
+    /** Share of the memory Immich may use */
+    memoryLimitPercent: number;
+    /** Share of the memory in use by Immich */
+    memoryPercent: number;
+};
+export type HostUsageResponseDto = {
+    /** Current usage, or null if it is not measured on this server */
+    usage: HostUsageDto | null;
 };
 export type LicenseKeyDto = {
     /** Activation key */
@@ -5923,6 +5997,134 @@ export function reassignFacesById({ id, faceDto }: {
     })));
 }
 /**
+ * List folders
+ */
+export function getFolders(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FolderResponseDto[];
+    }>("/folders", {
+        ...opts
+    }));
+}
+/**
+ * Create a folder
+ */
+export function createFolder({ folderCreateDto }: {
+    folderCreateDto: FolderCreateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: FolderResponseDto;
+    }>("/folders", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: folderCreateDto
+    })));
+}
+/**
+ * Delete a folder
+ */
+export function deleteFolder({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/folders/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Rename a folder
+ */
+export function updateFolder({ id, folderUpdateDto }: {
+    id: string;
+    folderUpdateDto: FolderUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/folders/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: folderUpdateDto
+    })));
+}
+/**
+ * Remove photos from a folder
+ */
+export function removeAssetsFromFolder({ id, bulkIdsDto }: {
+    id: string;
+    bulkIdsDto: BulkIdsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/folders/${encodeURIComponent(id)}/assets`, oazapfts.json({
+        ...opts,
+        method: "DELETE",
+        body: bulkIdsDto
+    })));
+}
+/**
+ * Add photos to a folder
+ */
+export function addAssetsToFolder({ id, bulkIdsDto }: {
+    id: string;
+    bulkIdsDto: BulkIdsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/folders/${encodeURIComponent(id)}/assets`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: bulkIdsDto
+    })));
+}
+/**
+ * Show a shared folder in the timeline
+ */
+export function setFolderTimeline({ id, folderTimelineDto }: {
+    id: string;
+    folderTimelineDto: FolderTimelineDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/folders/${encodeURIComponent(id)}/timeline`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: folderTimelineDto
+    })));
+}
+/**
+ * List who a folder is shared with
+ */
+export function getFolderUsers({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FolderUserResponseDto[];
+    }>(`/folders/${encodeURIComponent(id)}/users`, {
+        ...opts
+    }));
+}
+/**
+ * Stop sharing a folder with a user
+ */
+export function removeFolderUser({ id, userId }: {
+    id: string;
+    userId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/folders/${encodeURIComponent(id)}/users/${encodeURIComponent(userId)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Share a folder with a user
+ */
+export function setFolderUser({ id, userId, folderPermissionsDto }: {
+    id: string;
+    userId: string;
+    folderPermissionsDto: FolderPermissionsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/folders/${encodeURIComponent(id)}/users/${encodeURIComponent(userId)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: folderPermissionsDto
+    })));
+}
+/**
  * Retrieve queue counts and status
  */
 export function getQueuesLegacy(opts?: Oazapfts.RequestOpts) {
@@ -7272,6 +7474,17 @@ export function getServerFeatures(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * Get resource usage
+ */
+export function getHostUsage(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: HostUsageResponseDto;
+    }>("/server/host-usage", {
+        ...opts
+    }));
+}
+/**
  * Delete server product key
  */
 export function deleteServerLicense(opts?: Oazapfts.RequestOpts) {
@@ -7994,9 +8207,10 @@ export function tagAssets({ id, bulkIdsDto }: {
 /**
  * Get time bucket
  */
-export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, slug, tagId, timeBucket, userId, visibility, withCoordinates, withPartners, withStacked }: {
+export function getTimeBucket({ albumId, bbox, folderId, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, slug, tagId, timeBucket, userId, visibility, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
+    folderId?: string;
     hasCoordinates?: boolean;
     isFavorite?: boolean;
     isTrashed?: boolean;
@@ -8019,6 +8233,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTra
     }>(`/timeline/bucket${QS.query(QS.explode({
         albumId,
         bbox,
+        folderId,
         hasCoordinates,
         isFavorite,
         isTrashed,
@@ -8041,9 +8256,10 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTra
 /**
  * Get time buckets
  */
-export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, slug, tagId, userId, visibility, withCoordinates, withPartners, withStacked }: {
+export function getTimeBuckets({ albumId, bbox, folderId, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, slug, tagId, userId, visibility, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
+    folderId?: string;
     hasCoordinates?: boolean;
     isFavorite?: boolean;
     isTrashed?: boolean;
@@ -8065,6 +8281,7 @@ export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isTr
     }>(`/timeline/buckets${QS.query(QS.explode({
         albumId,
         bbox,
+        folderId,
         hasCoordinates,
         isFavorite,
         isTrashed,
@@ -8848,7 +9065,11 @@ export enum Permission {
     FaceRead = "face.read",
     FaceUpdate = "face.update",
     FaceDelete = "face.delete",
+    FolderCreate = "folder.create",
     FolderRead = "folder.read",
+    FolderUpdate = "folder.update",
+    FolderDelete = "folder.delete",
+    FolderShare = "folder.share",
     JobCreate = "job.create",
     JobRead = "job.read",
     LibraryCreate = "library.create",

@@ -129,7 +129,11 @@ export class FolderController {
     description: 'Choose whether a folder that is shared with you appears in your timeline.',
     history: history(),
   })
-  setFolderTimeline(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto, @Body() dto: FolderTimelineDto): Promise<void> {
+  setFolderTimeline(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: FolderTimelineDto,
+  ): Promise<void> {
     return this.service.setTimeline(auth, id, dto);
   }
 }

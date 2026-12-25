@@ -3,6 +3,7 @@ import { ApiNotFoundResponse, ApiTags } from '@nestjs/swagger';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { LicenseKeyDto, LicenseResponseDto } from 'src/dtos/license.dto.js';
 import {
+  HostUsageResponseDto,
   ServerAboutResponseDto,
   ServerApkLinksDto,
   ServerConfigDto,
@@ -10,7 +11,6 @@ import {
   ServerMediaTypesResponseDto,
   ServerPingResponse,
   ServerStatsResponseDto,
-  HostUsageResponseDto,
   ServerStorageResponseDto,
   ServerVersionHistoryResponseDto,
   ServerVersionResponseDto,

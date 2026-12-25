@@ -49,7 +49,9 @@ export class FolderCreateDto extends createZodDto(
     .object({ name: FolderNameSchema, parentId: z.uuidv4().optional().describe('Parent folder ID') })
     .meta({ id: 'FolderCreateDto' }),
 ) {}
-export class FolderUpdateDto extends createZodDto(z.object({ name: FolderNameSchema }).meta({ id: 'FolderUpdateDto' })) {}
+export class FolderUpdateDto extends createZodDto(
+  z.object({ name: FolderNameSchema }).meta({ id: 'FolderUpdateDto' }),
+) {}
 export class FolderTimelineDto extends createZodDto(
   z.object({ inTimeline: z.boolean().describe('Show the folder in the timeline') }).meta({ id: 'FolderTimelineDto' }),
 ) {}

@@ -7704,6 +7704,583 @@
         "x-immich-state": "Stable"
       }
     },
+    "/folders": {
+      "get": {
+        "description": "Retrieve the folders the user owns, manages or can view.",
+        "operationId": "getFolders",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FolderResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List folders",
+        "tags": [
+          "Folders"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "folder.read",
+        "x-immich-state": "Alpha"
+      },
+      "post": {
+        "description": "Create a folder for uploaded photos.",
+        "operationId": "createFolder",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Create a folder",
+        "tags": [
+          "Folders"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "folder.create",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/folders/{id}": {
+      "delete": {
+        "description": "Delete a folder of uploaded photos. The photos stay in the library of their owner.",
+        "operationId": "deleteFolder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Delete a folder",
+        "tags": [
+          "Folders"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "folder.delete",
+        "x-immich-state": "Alpha"
+      },
+      "put": {
+        "description": "Rename a folder of uploaded photos.",
+        "operationId": "updateFolder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Rename a folder",
+        "tags": [
+          "Folders"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "folder.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/folders/{id}/assets": {
+      "delete": {
+        "description": "Remove photos from a folder without deleting them.",
+        "operationId": "removeAssetsFromFolder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkIdsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Remove photos from a folder",
+        "tags": [
+          "Folders"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "folder.update",
+        "x-immich-state": "Alpha"
+      },
+      "put": {
+        "description": "Move own photos to a folder.",
+        "operationId": "addAssetsToFolder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkIdsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Add photos to a folder",
+        "tags": [
+          "Folders"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "folder.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/folders/{id}/timeline": {
+      "put": {
+        "description": "Choose whether a folder that is shared with you appears in your timeline.",
+        "operationId": "setFolderTimeline",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderTimelineDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Show a shared folder in the timeline",
+        "tags": [
+          "Folders"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "folder.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/folders/{id}/users": {
+      "get": {
+        "description": "Retrieve the users a folder is shared with, and their permissions.",
+        "operationId": "getFolderUsers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FolderUserResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List who a folder is shared with",
+        "tags": [
+          "Folders"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "folder.share",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/folders/{id}/users/{userId}": {
+      "delete": {
+        "description": "Stop sharing a folder with a user, or leave a folder that is shared with you.",
+        "operationId": "removeFolderUser",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Stop sharing a folder with a user",
+        "tags": [
+          "Folders"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "folder.share",
+        "x-immich-state": "Alpha"
+      },
+      "put": {
+        "description": "Share a folder and everything in it, or change the permissions of a user.",
+        "operationId": "setFolderUser",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderPermissionsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Share a folder with a user",
+        "tags": [
+          "Folders"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "folder.share",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/jobs": {
       "get": {
         "deprecated": true,
@@ -14017,6 +14594,53 @@
         "x-immich-state": "Deprecated"
       }
     },
+    "/server/host-usage": {
+      "get": {
+        "description": "Retrieve how much of the computer Immich uses now. Only measured by Immich for Windows.",
+        "operationId": "getHostUsage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostUsageResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get resource usage",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.1"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.1"
+          }
+        ],
+        "x-immich-permission": "server.statistics",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/server/license": {
       "delete": {
         "description": "Delete the currently set server product key.",
@@ -17216,6 +17840,17 @@
             }
           },
           {
+            "description": "Filter assets in a specific folder and its subfolders",
+            "in": "query",
+            "name": "folderId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Filter by GPS coordinates (true for assets with coordinates only, false for assets without)",
             "in": "query",
             "name": "hasCoordinates",
@@ -17420,6 +18055,17 @@
             "required": false,
             "schema": {
               "example": "11.075683,49.416711,11.117589,49.454875",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter assets in a specific folder and its subfolders",
+            "in": "query",
+            "name": "folderId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
               "type": "string"
             }
           },
@@ -19991,6 +20637,10 @@
     {
       "description": "Notification administrative endpoints.",
       "name": "Notifications (admin)"
+    },
+    {
+      "description": "Folders of uploaded photos and external libraries, which can be shared with other users.",
+      "name": "Folders"
     },
     {
       "description": "A partner is a link with another user that allows sharing of assets between two users.",
@@ -24758,6 +25408,178 @@
         ],
         "type": "object"
       },
+      "FolderCreateDto": {
+        "properties": {
+          "name": {
+            "description": "Folder name",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "parentId": {
+            "description": "Parent folder ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "FolderPermissionsDto": {
+        "properties": {
+          "canAdd": {
+            "description": "Can add photos",
+            "type": "boolean"
+          },
+          "canDownload": {
+            "description": "Can download originals",
+            "type": "boolean"
+          },
+          "canEdit": {
+            "description": "Can edit and delete photos",
+            "type": "boolean"
+          },
+          "canShare": {
+            "description": "Can share the folder with others",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "canAdd",
+          "canDownload",
+          "canEdit",
+          "canShare"
+        ],
+        "type": "object"
+      },
+      "FolderResponseDto": {
+        "properties": {
+          "assetCount": {
+            "description": "Number of photos and videos directly in the folder",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "canManage": {
+            "description": "Can manage who the folder is shared with",
+            "type": "boolean"
+          },
+          "canView": {
+            "description": "Can view the photos in the folder",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Folder ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "inTimeline": {
+            "description": "Shown in the timeline of the user, or null if that does not apply",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "isExternal": {
+            "description": "Is part of an external library",
+            "type": "boolean"
+          },
+          "isShared": {
+            "description": "Is shared with the user by someone else",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Folder name",
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/UserResponseDto"
+          },
+          "parentId": {
+            "description": "Parent folder ID, if the user can see the parent",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "Path of the folder",
+            "type": "string"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/FolderPermissionsDto"
+          },
+          "userCount": {
+            "description": "Number of users the folder is shared with",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetCount",
+          "canManage",
+          "canView",
+          "id",
+          "inTimeline",
+          "isExternal",
+          "isShared",
+          "name",
+          "owner",
+          "parentId",
+          "path",
+          "permissions",
+          "userCount"
+        ],
+        "type": "object"
+      },
+      "FolderTimelineDto": {
+        "properties": {
+          "inTimeline": {
+            "description": "Show the folder in the timeline",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "inTimeline"
+        ],
+        "type": "object"
+      },
+      "FolderUpdateDto": {
+        "properties": {
+          "name": {
+            "description": "Folder name",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "FolderUserResponseDto": {
+        "properties": {
+          "permissions": {
+            "$ref": "#/components/schemas/FolderPermissionsDto"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserResponseDto"
+          }
+        },
+        "required": [
+          "permissions",
+          "user"
+        ],
+        "type": "object"
+      },
       "FoldersResponse": {
         "properties": {
           "enabled": {
@@ -24798,6 +25620,78 @@
           2160
         ],
         "type": "integer"
+      },
+      "HostUsageDto": {
+        "properties": {
+          "cpuLimitPercent": {
+            "description": "Share of the processor Immich may use",
+            "format": "double",
+            "type": "number"
+          },
+          "cpuPercent": {
+            "description": "Share of the processor in use by Immich",
+            "format": "double",
+            "type": "number"
+          },
+          "graphicsLimitPercent": {
+            "description": "Share of the graphics card Immich may use, or null without a graphics card",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "graphicsPercent": {
+            "description": "Share of the graphics card in use by Immich",
+            "format": "double",
+            "type": "number"
+          },
+          "memoryBytes": {
+            "description": "Memory in use by Immich, in bytes",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "memoryLimitPercent": {
+            "description": "Share of the memory Immich may use",
+            "format": "double",
+            "type": "number"
+          },
+          "memoryPercent": {
+            "description": "Share of the memory in use by Immich",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cpuLimitPercent",
+          "cpuPercent",
+          "graphicsLimitPercent",
+          "graphicsPercent",
+          "memoryBytes",
+          "memoryLimitPercent",
+          "memoryPercent"
+        ],
+        "type": "object"
+      },
+      "HostUsageResponseDto": {
+        "properties": {
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HostUsageDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current usage, or null if it is not measured on this server"
+          }
+        },
+        "required": [
+          "usage"
+        ],
+        "type": "object"
       },
       "IdFilter": {
         "properties": {
@@ -27714,7 +28608,11 @@
           "face.read",
           "face.update",
           "face.delete",
+          "folder.create",
           "folder.read",
+          "folder.update",
+          "folder.delete",
+          "folder.share",
           "job.create",
           "job.read",
           "library.create",

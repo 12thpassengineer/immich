@@ -173,6 +173,35 @@ where
     or "asset"."livePhotoVideoId" = any ("target"."ids")
   )
 
+-- AccessRepository.asset.checkFolderAccess
+select
+  "asset"."id",
+  "asset"."livePhotoVideoId"
+from
+  "asset"
+  inner join "folder_asset" on "folder_asset"."assetId" = "asset"."id"
+  inner join "folder" on "folder"."id" = "folder_asset"."folderId"
+where
+  (
+    "asset"."id" = any ($1::uuid[])
+    or "asset"."livePhotoVideoId" = any ($2::uuid[])
+  )
+  and "asset"."deletedAt" is null
+  and "asset"."visibility" in ('timeline', 'hidden')
+  and (
+    "folder"."ownerId" = $3::uuid
+    or exists (
+      select
+        1 as "exists"
+      from
+        "folder_user"
+      where
+        "folder_user"."folderId" = any (folder.ancestors)
+        and "folder_user"."userId" = $4::uuid
+        and "folder_user"."canDownload" = $5
+    )
+  )
+
 -- AccessRepository.assetFile.checkOwnerAccess
 select
   "asset_file"."id"
@@ -202,6 +231,26 @@ where
   "asset"."duplicateId" in ($1)
   and "asset"."ownerId" = $2
   and "asset"."deletedAt" is null
+
+-- AccessRepository.folder.checkViewAccess
+select
+  "folder"."id"
+from
+  "folder"
+where
+  "folder"."id" = any ($1::uuid[])
+  and (
+    "folder"."ownerId" = $2::uuid
+    or exists (
+      select
+        1 as "exists"
+      from
+        "folder_user"
+      where
+        "folder_user"."folderId" = any (folder.ancestors)
+        and "folder_user"."userId" = $3::uuid
+    )
+  )
 
 -- AccessRepository.memory.checkOwnerAccess
 select
