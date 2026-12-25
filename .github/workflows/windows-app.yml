@@ -289,7 +289,7 @@ jobs:
           $env:IMMICH_APP_DATA = "$env:RUNNER_TEMP\work\Diagnosis"
           $env:IMMICH_WEBVIEW2_ARGUMENTS = '--remote-debugging-port=9334'
           $process = Start-Process "$env:RUNNER_TEMP\Setup only\Immich.exe" -PassThru
-          Start-Sleep -Seconds 12
+          Start-Sleep -Seconds 6
           "exited: $($process.HasExited) $($process.ExitCode)"
           Get-ChildItem $env:IMMICH_APP_DATA -Recurse -Depth 1 | ForEach-Object FullName
           Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Immich|msedgewebview2|node' } | ForEach-Object { "$($_.Name): $($_.CommandLine)".Substring(0, [Math]::Min(330, "$($_.Name): $($_.CommandLine)".Length)) }

@@ -16,6 +16,7 @@ const program = path.join(app, 'Immich.exe');
 const photos = path.join(work, 'Family photos');
 const mediaLocation = path.join(work, 'Phone photos');
 const ok = (what) => console.log(`ok   ${what}`);
+let page;
 
 const powershell = (script) =>
   execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
@@ -82,14 +83,35 @@ const checkLayout = async (page, name) => {
   assert.deepEqual(problems, [], `${name}: parts reach outside the window`);
 };
 
+/** Says what the page shows and what it loads, for when a check fails. */
+const explain = async (shown) => {
+  const notes = [];
+  shown.on('console', (message) => notes.push(`console ${message.type()}: ${message.text()}`));
+  shown.on('pageerror', (error) => notes.push(`page error: ${error.message}`));
+  shown.on('requestfailed', (request) => notes.push(`failed ${request.failure()?.errorText} ${request.url()}`));
+  shown.on('response', (response) => notes.push(`${response.status()} ${response.headers()['content-type']} ${response.url()}`));
+  const describe = () =>
+    shown.evaluate(() => ({ text: document.body.innerText.slice(0, 800), host: typeof window.chrome?.webview?.postMessage }));
+  console.log('page:', await describe());
+  await shown.reload();
+  await sleep(4000);
+  console.log('after loading it again:', await describe());
+  console.log(notes.join('\n'));
+};
+process.on('uncaughtException', async (error) => {
+  console.error(error);
+  await explain(page).catch((other) => console.error(other.message));
+  process.exit(1);
+});
+
 await mkdir(photos, { recursive: true });
 await mkdir(mediaLocation, { recursive: true });
 await copyFile(path.join(samples, 'plain.jpg'), path.join(photos, 'plain.jpg'));
 
 // setup
 open();
-let page = await connect();
-await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 90_000 });
+page = await connect();
+await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 45_000 });
 console.log((await page.locator('.requirements').innerText()).replaceAll(/^/gm, '     '));
 await checkLayout(page, 'This PC');
 await page.getByRole('button', { name: 'Continue' }).click();
