@@ -264,6 +264,30 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet publish windows/host/Immich.csproj --configuration Release --output "$env:RUNNER_TEMP\window"
           Get-ChildItem "$env:RUNNER_TEMP\window" -Recurse -File | ForEach-Object { '{0,9:n0} {1}' -f $_.Length, $_.Name }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Try the window and its setup steps
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $app = "$env:RUNNER_TEMP\Setup only"
+          Copy-Item "$env:RUNNER_TEMP\window" $app -Recurse
+          Copy-Item windows\runtime, windows\ui $app -Recurse
+          Copy-Item web\src\lib\assets\fonts\GoogleSans\GoogleSans.ttf "$app\ui"
+          Copy-Item design\immich-logo.svg "$app\ui\logo.svg"
+          Set-Content "$app\runtime\media-types.json" '{"image":[".jpg"],"video":[".mp4"]}'
+          New-Item -ItemType Directory "$app\node", "$env:RUNNER_TEMP\samples", "$env:RUNNER_TEMP\work" | Out-Null
+          Copy-Item (Get-Command node).Source "$app\node"
+          Copy-Item design\immich-logo.png "$env:RUNNER_TEMP\samples\plain.jpg"
+          npm install --prefix "$env:RUNNER_TEMP\tools" --no-audit --no-fund playwright-core@1.57.0
+          node windows/checks/window.mjs $app "$env:RUNNER_TEMP\work" "$env:RUNNER_TEMP\samples" "$env:RUNNER_TEMP\tools" --setup-only
+      - name: Show why it failed
+        if: failure()
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\work\Window data\logs" -ErrorAction SilentlyContinue | ForEach-Object { "===== $($_.Name)"; Get-Content $_ -Tail 40 }
+          Get-WinEvent -LogName Application -MaxEvents 200 | Where-Object { $_.LevelDisplayName -eq 'Error' -and $_.Message -match 'Immich' } | Select-Object -First 3 | ForEach-Object { "===== $($_.ProviderName)"; $_.Message }
+          "WebView2: $((Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv)"
+          Get-Process Immich, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Name, Id, MainWindowTitle
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: part-window

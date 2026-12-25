@@ -33,9 +33,18 @@ internal static class Program
             return;
         }
 
+        AppDomain.CurrentDomain.UnhandledException += (_, failure) => SaveFailure(dataFolder, failure.ExceptionObject);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Application.Run(new ImmichApp(AppDomain.CurrentDomain.BaseDirectory, dataFolder, args.Contains("--background"), showRequest));
+    }
+
+    private static void SaveFailure(string dataFolder, object failure)
+    {
+        var folder = Path.Combine(dataFolder, "logs");
+        Directory.CreateDirectory(folder);
+        File.AppendAllText(Path.Combine(folder, "window.log"), $"{DateTime.Now:s} {failure}{Environment.NewLine}");
     }
 
     [DllImport("user32.dll")]

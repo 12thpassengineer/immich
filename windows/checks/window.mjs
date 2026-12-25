@@ -1,6 +1,6 @@
 // Uses the real Immich.exe: its window, the Windows folder picker, the limits, the tray, the startup entry, and what
 // is left after it is closed or killed.
-// Usage: node window.mjs <app folder> <work folder> <folder with sample photos> <folder with playwright-core>
+// Usage: node window.mjs <app folder> <work folder> <folder with sample photos> <folder with playwright-core> [--setup-only]
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFile, mkdir } from 'node:fs/promises';
@@ -9,7 +9,8 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { until } from './engine-client.mjs';
 
-const [app, work, samples, tools] = process.argv.slice(2).map((folder) => path.resolve(folder));
+const isSetupOnly = process.argv.at(-1) === '--setup-only';
+const [app, work, samples, tools] = process.argv.slice(2, 6).map((folder) => path.resolve(folder));
 const { chromium } = createRequire(path.join(tools, 'package.json'))('playwright-core');
 const program = path.join(app, 'Immich.exe');
 const photos = path.join(work, 'Family photos');
@@ -35,12 +36,12 @@ const connect = () =>
     const page = browser.contexts()[0].pages()[0];
     if (!page) {
       await browser.close();
-      return;
+      return false;
     }
     page.setDefaultTimeout(30_000);
     page.on('pageerror', (error) => console.error(`page error: ${error.message}`));
     return page;
-  });
+  }, 60);
 
 /** Chooses a folder in the real Windows dialog, by typing its path. */
 const chooseFolder = (title, folder) =>
@@ -123,8 +124,14 @@ assert.deepEqual([await keepRunning.isChecked(), await startWithWindows.isChecke
 await page.getByText('it can use the processor, memory and graphics card').waitFor();
 await keepRunning.check();
 await startWithWindows.check();
+ok('every step of the setup works');
+if (isSetupOnly) {
+  closeWindow();
+  await everythingClosed();
+  ok('closing the window during setup closes everything');
+  process.exit(0);
+}
 await page.getByRole('button', { name: 'Start Immich' }).click();
-
 await heading(page, 'Create the admin account');
 await page.getByLabel('Name').fill('Admin');
 await page.getByLabel('Email').fill('admin@example.com');
