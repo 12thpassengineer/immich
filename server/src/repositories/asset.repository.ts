@@ -722,6 +722,22 @@ export class AssetRepository {
     return asset?.id;
   }
 
+  getLibraryAssetsBySize(ownerId: string, fileSizeInByte: number, originalFileName: string) {
+    return this.db
+      .selectFrom('asset')
+      .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .select(['asset.id', 'asset.originalPath'])
+      .where('asset.ownerId', '=', asUuid(ownerId))
+      .where('asset.libraryId', 'is not', null)
+      .where('asset.isExternal', '=', true)
+      .where('asset.isOffline', '=', false)
+      .where('asset.deletedAt', 'is', null)
+      .where('asset_exif.fileSizeInByte', '=', fileSizeInByte)
+      .orderBy((eb) => eb('asset.originalFileName', '=', originalFileName), 'desc')
+      .limit(5)
+      .execute();
+  }
+
   findLivePhotoMatch(options: LivePhotoSearchOptions) {
     const { ownerId, libraryId, otherAssetId, livePhotoCID, type } = options;
     return this.db

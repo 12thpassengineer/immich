@@ -375,10 +375,19 @@ export class MetadataService extends BaseService {
 
     const tasks = new Tasks();
 
+    const isContentOutdated =
+      asset.isExternal &&
+      asset.checksumAlgorithm === ChecksumAlgorithm.sha1File &&
+      asset.fileModifiedAt.valueOf() !== stats.mtime.valueOf();
+
     tasks.push(
       () =>
         this.assetRepository.update({
           id: asset.id,
+          ...(isContentOutdated && {
+            checksum: this.cryptoRepository.hashSha1(`path:${asset.originalPath}`),
+            checksumAlgorithm: ChecksumAlgorithm.sha1Path,
+          }),
           duration: this.getDuration(exifTags),
           localDateTime: dates.localDateTime,
           fileCreatedAt: dates.dateTimeOriginal ?? undefined,

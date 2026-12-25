@@ -145,9 +145,22 @@ await api.call('PUT', `/assets/${plain.id}`, { body: { description: 'Written to 
 await until('the description beside the photo', async () => (await readdir(mapped)).includes('plain.jpg.xmp'));
 ok('a folder Immich may change gets the changes');
 
+// photos that are already in the folder
+const plainContent = await readFile(path.join(mapped, 'plain.jpg'));
+assert.deepEqual(await api.uploadAsPhone('IMG_0001.jpg', plainContent), { id: plain.id, status: 'duplicate' });
+assert.deepEqual(await api.upload('plain.jpg', plainContent), { id: plain.id, status: 'duplicate' });
+const { results } = await api.call('POST', '/assets/bulk-upload-check', { body: { assets: [{ id: '1', checksum: hash(plainContent) }] } });
+assert.deepEqual([results[0].action, results[0].assetId], ['reject', plain.id], 'phones now know it is backed up');
+assert.equal((await api.call('GET', '/users/me')).quotaUsageInBytes, 0, 'nothing was stored');
+await until('the uploaded copy to be removed', async () => {
+  const stored = await readdir(path.join(mediaLocation, 'upload'), { recursive: true });
+  return !stored.some((name) => name.endsWith('.jpg'));
+});
+ok('a phone backing up a photo from the folder does not store it again');
+
 // uploads and the storage limit
 const uploads = [];
-for (const name of names) {
+for (const name of names.filter((other) => other !== 'plain.jpg')) {
   const content = await readFile(path.join(samples, name));
   const { id, status } = await api.upload(name, content);
   assert.equal(status, 'created', name);
@@ -157,7 +170,7 @@ for (const { id, name } of uploads) {
   const thumbnail = await until(`the thumbnail of ${name}`, () => api.call('GET', `/assets/${id}/thumbnail`, { raw: true }));
   assert.ok(thumbnail.length > 500);
 }
-ok(`${uploads.length} uploads with thumbnails: ${names.join(', ')}`);
+ok(`${uploads.length} uploads with thumbnails: ${uploads.map(({ name }) => name).join(', ')}`);
 
 const { uploadedBytes, mappedBytes, limitBytes } = await until('the space used', async () => {
   const storage = await engine.call('getStorage');

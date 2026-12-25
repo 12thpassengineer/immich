@@ -40,6 +40,7 @@ import {
   getFilenameExtension,
 } from 'src/utils/file.js';
 import { requireHostStorage } from 'src/utils/host-policy.js';
+import { findLibraryCopy } from 'src/utils/library-copy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { fromChecksum } from 'src/utils/request.js';
 
@@ -144,6 +145,20 @@ export class AssetMediaService extends BaseService {
         // do not need an id here, but the interface requires it
         ids: [auth.user.id],
       });
+
+      if (!auth.sharedLink) {
+        const copyId = await findLibraryCopy(
+          { asset: this.assetRepository, crypto: this.cryptoRepository },
+          { ownerId: auth.user.id, name: dto.filename || file.originalName, size: file.size, checksum: file.checksum },
+        );
+        if (copyId) {
+          await this.jobRepository.queue({
+            name: JobName.FileDelete,
+            data: { files: [file.originalPath, sidecarFile?.originalPath] },
+          });
+          return { id: copyId, status: AssetMediaStatus.DUPLICATE };
+        }
+      }
 
       requireQuota(auth, file.size);
       await requireHostStorage({ user: this.userRepository, storage: this.storageRepository }, file.size, {

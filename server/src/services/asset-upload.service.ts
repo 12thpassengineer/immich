@@ -17,6 +17,7 @@ import { BaseService } from 'src/services/base.service.js';
 import type { JobOf } from 'src/types.js';
 import { requireLivePhotoAccess, requireQuota, requireUploadAccess } from 'src/utils/access.js';
 import { requireHostStorage } from 'src/utils/host-policy.js';
+import { findLibraryCopy } from 'src/utils/library-copy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched } from 'src/utils/misc.js';
 
@@ -122,8 +123,12 @@ export class AssetUploadService extends BaseService {
 
     // a shared link upload should prove it has the file before a duplicate is added to the link
     if (!auth.sharedLink) {
-      const duplicateId = await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, checksum);
-      if (duplicateId) {
+      const duplicateId =
+        (await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, checksum)) ??
+        (await findLibraryCopy(
+          { asset: this.assetRepository, crypto: this.cryptoRepository },
+          { ownerId: auth.user.id, name: assetData.originalFileName, size: uploadLength, checksum },
+        ));      if (duplicateId) {
         if (isResumable) {
           setComplete(res, true);
         }

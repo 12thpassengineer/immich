@@ -1,6 +1,7 @@
 // Runs the engine and plays the part of Immich.exe for the checks.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -94,6 +95,26 @@ export const createApi = (base) => {
     },
     signIn: async (account) => {
       ({ accessToken: api.token } = await api.call('POST', '/auth/login', { body: account }));
+    },
+    /** Starts an upload the way the phone app does, with the checksum first. */
+    uploadAsPhone: async (name, content) => {
+      const date = new Date(0).toISOString();
+      const response = await fetch(`${base}/api/uploads`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${api.token}`,
+          'x-immich-asset-data': `original-file-name="${name}", file-created-at="${date}", file-modified-at="${date}"`,
+          'repr-digest': `sha=:${createHash('sha1').update(content).digest('base64')}:`,
+          'upload-complete': '?1',
+          'upload-draft-interop-version': '11',
+        },
+        body: content,
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        throw new Error(`POST /uploads: ${response.status} ${text}`);
+      }
+      return JSON.parse(text);
     },
     upload: (name, content) => {
       const form = new FormData();
