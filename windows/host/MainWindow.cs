@@ -103,7 +103,8 @@ internal sealed class MainWindow : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (!_mayClose && e.CloseReason == CloseReason.UserClosing)
+        // Also when another program asks, such as Task Manager. Otherwise Immich would keep running unseen.
+        if (!_mayClose && e.CloseReason != CloseReason.WindowsShutDown)
         {
             e.Cancel = true;
             CloseAsked?.Invoke();
