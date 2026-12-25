@@ -1,60 +1,42 @@
-// Uses the assembled app the way a person would: first start, sign up, upload, close, reopen.
+// Uses the assembled app the way a person would: set it up, add a folder of photos, upload more, reach the storage
+// limit, close it and open it again.
+// Usage: node whole-app.mjs <app folder> <folder for its data> <folder with sample photos>
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile, readdir } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createApi, startEngine, until } from './engine-client.mjs';
 
-const [app, data, samplesFolder] = process.argv.slice(2).map((folder) => path.resolve(folder));
-const port = 22_830;
-const api = `http://127.0.0.1:${port}/api`;
-const account = { email: 'check@example.com', password: 'check-password' };
-let token = '';
+const [app, work, samples] = process.argv.slice(2).map((folder) => path.resolve(folder));
+const data = path.join(work, 'App data');
+const mediaLocation = path.join(work, 'New photos');
+const mapped = path.join(work, 'Old photos ünïcode');
+const admin = { name: 'Admin', email: 'admin@example.com', password: 'admin-password' };
+const member = { name: 'Member', email: 'member@example.com', password: 'member-password' };
+const GIB = 1024 ** 3;
+const hash = (content) => createHash('sha1').update(content).digest('hex');
+const ok = (what) => console.log(`ok   ${what}`);
 
-const start = async () => {
-  const child = spawn(
-    path.join(app, 'node', 'node.exe'),
-    [path.join(app, 'runtime', 'launcher.mjs'), '--data', data, '--port', String(port)],
-    { stdio: ['pipe', 'pipe', 'inherit'] },
+const hardware = {
+  windows: { name: 'Windows', build: 26_100, is64Bit: true, isArm: false },
+  processor: { name: 'Processor', cores: 4, threads: 4, hasSse42: true },
+  memory: { installedMb: 16_384, usableMb: 16_200 },
+  drives: [{ root: 'C:\\', freeBytes: 50 * GIB, isSolidState: true, isSystem: true }],
+  graphics: [{ id: 'nvidia', index: 0, name: 'Not here', vendorId: 0x10de, memoryMb: 8192, isDedicated: true }],
+};
+
+/** Everything about a folder that Immich could have changed. */
+const describeFolder = async (folder) => {
+  const names = (await readdir(folder, { recursive: true })).toSorted();
+  return Promise.all(
+    names.map(async (name) => {
+      const file = path.join(folder, name);
+      const info = await stat(file);
+      return info.isDirectory() ? { name } : { name, sha1: hash(await readFile(file)), modified: info.mtimeMs };
+    }),
   );
-  let output = '';
-  child.stdout.on('data', (chunk) => {
-    output += chunk;
-    process.stdout.write(chunk);
-  });
-  const exited = new Promise((resolve) => child.once('exit', resolve));
-  while (!output.includes('"ready"')) {
-    assert.equal(child.exitCode, null, 'the launcher stopped during start');
-    await sleep(200);
-  }
-  return async () => {
-    child.stdin.write('stop\n');
-    assert.equal(await exited, 0, 'exit code after closing');
-  };
-};
-
-const call = async (method, route, { body, form, raw } = {}) => {
-  const response = await fetch(`${api}${route}`, {
-    method,
-    headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body && { 'content-type': 'application/json' }) },
-    body: form ?? (body && JSON.stringify(body)),
-  });
-  if (!response.ok) {
-    throw new Error(`${method} ${route}: ${response.status} ${await response.text()}`);
-  }
-  return raw ? Buffer.from(await response.arrayBuffer()) : response.status === 204 ? undefined : response.json();
-};
-
-const until = async (what, check) => {
-  for (let attempt = 0; attempt < 240; attempt++) {
-    const result = await check().catch(() => undefined);
-    if (result) {
-      return result;
-    }
-    await sleep(500);
-  }
-  throw new Error(`timed out waiting for ${what}`);
 };
 
 const leftovers = () =>
@@ -66,48 +48,154 @@ const leftovers = () =>
     .toString()
     .trim();
 
-const hash = (buffer) => createHash('sha1').update(buffer).digest('hex');
+const names = await readdir(samples);
+await mkdir(path.join(mapped, 'Trip 2024'), { recursive: true });
+await copyFile(path.join(samples, 'plain.jpg'), path.join(mapped, 'plain.jpg'));
+await writeFile(path.join(mapped, 'Trip 2024', 'second.jpg'), Buffer.concat([await readFile(path.join(samples, 'plain.jpg')), Buffer.from('2')]));
+await writeFile(path.join(mapped, 'notes.txt'), 'not a photo');
+const before = await describeFolder(mapped);
 
-let close = await start();
-await call('POST', '/auth/admin-sign-up', { body: { ...account, name: 'Check' } });
-({ accessToken: token } = await call('POST', '/auth/login', { body: account }));
+// set up
+let engine = startEngine(app, data);
+await engine.call('launch', { hardware });
+assert.equal((await engine.call('load')).setupComplete, false);
+const report = await engine.call('assess', { hardware });
+assert.equal(report.verdict, 'ready');
+assert.equal(report.suggestedGraphics, null, 'a graphics card that fails its test is not used');
+ok(`hardware check: ${report.rows.map(({ name, status }) => `${name} ${status}`).join(', ')}`);
+console.log(`     graphics card: ${report.graphics[0].reason}`);
 
+const folder = await engine.call('checkFolder', { path: mapped });
+const analysis = await engine.call('analyseFolder', folder);
+assert.deepEqual([analysis.photos, analysis.videos, analysis.unreadable], [2, 0, 0]);
+await assert.rejects(engine.call('checkFolder', { path: 'C:\\' }), /not the whole Windows drive/);
+await assert.rejects(engine.call('checkFolder', { path: 'C:\\Windows\\Web' }), /belongs to Windows/);
+await assert.rejects(engine.call('checkFolder', { path: path.join(mapped, 'missing') }), /does not exist/);
+
+const location = await engine.call('describeLocation', { path: mediaLocation });
+assert.equal(location.suggestedBytes, Math.round(location.drive.freeBytes * 0.8), '80% of the free space');
+const setup = {
+  mediaLocation,
+  storageLimitBytes: location.suggestedBytes,
+  resources: { cpus: 2, memoryMb: 4096, graphics: null },
+  folders: [{ path: mapped, readOnly: true }],
+};
+await assert.rejects(engine.call('completeSetup', { ...setup, storageLimitBytes: location.mostBytes + 1 }), /limit/);
+await engine.call('completeSetup', setup);
+await engine.call('start');
+assert.deepEqual(engine.limits.at(-1), { cpus: 2, memoryMb: 4096 });
+const { url, hasAdmin } = await engine.call('load');
+assert.equal(hasAdmin, false);
+ok(`set up and running at ${url}`);
+
+// the admin, and the folder chosen during setup
+assert.deepEqual((await engine.call('createAdmin', admin)).problems, []);
+const api = createApi(url);
+await api.signIn(admin);
+const getLibraryPhotos = async () => {
+  const { assets } = await api.call('POST', '/search/metadata', { body: { size: 1000 } });
+  return assets.items.filter(({ libraryId }) => libraryId);
+};
+const photos = await until('the folder to appear in Immich', async () => {
+  const found = await getLibraryPhotos();
+  return found.length === 2 && found.every(({ thumbhash }) => thumbhash) && found;
+});
+for (const { originalPath } of photos) {
+  assert.match(originalPath, /^[A-Z]:\/[^\\]+$/, 'stored paths use forward slashes');
+}
+const [mappedFolder] = await engine.call('getFolders');
+assert.deepEqual([mappedFolder.paths, mappedFolder.photos, mappedFolder.readOnly], [[mapped], 2, true]);
+const copies = await readdir(mediaLocation, { recursive: true });
+assert.ok(!copies.some((name) => /plain|second/.test(name)), 'photos in the folder are not copied');
+ok('the photo folder appears in Immich without being copied');
+
+// read-only
+const plain = photos.find(({ originalFileName }) => originalFileName === 'plain.jpg');
+const second = photos.find(({ originalFileName }) => originalFileName === 'second.jpg');
+await api.call('PUT', `/assets/${plain.id}`, { body: { description: 'Changed in Immich', rating: 5 } });
+await api.call('DELETE', '/assets', { body: { ids: [second.id], force: true } });
+await until('the delete to finish', async () => (await getLibraryPhotos()).length === 1);
+await sleep(5000);
+assert.deepEqual(await describeFolder(mapped), before, 'a read-only folder is never changed');
+const { exifInfo } = await api.call('GET', `/assets/${plain.id}`);
+assert.equal(exifInfo.description, 'Changed in Immich', 'the change is kept in Immich');
+ok('editing and deleting in Immich leaves a read-only folder untouched');
+
+// only the admin
+await api.call('POST', '/admin/users', { body: { ...member, shouldChangePassword: false } });
+await engine.call('signOut');
+await assert.rejects(engine.call('getFolders'), { code: 'SIGN_IN_REQUIRED' });
+await assert.rejects(engine.call('addFolder', { path: samples, readOnly: false }), { code: 'SIGN_IN_REQUIRED' });
+await assert.rejects(engine.call('signIn', member), /not an admin/);
+await assert.rejects(engine.call('getFolders'), { code: 'SIGN_IN_REQUIRED' });
+await engine.call('signIn', admin);
+await assert.rejects(engine.call('addFolder', { path: path.join(mapped, 'Trip 2024'), readOnly: true }), /already included/);
+ok('only the admin can manage photo folders');
+
+// allowed to change the folder
+await engine.call('setFolderAccess', { id: mappedFolder.id, readOnly: false });
+await api.call('PUT', `/assets/${plain.id}`, { body: { description: 'Written to the folder' } });
+await until('the description beside the photo', async () => (await readdir(mapped)).includes('plain.jpg.xmp'));
+ok('a folder Immich may change gets the changes');
+
+// uploads and the storage limit
 const uploads = [];
-for (const name of await readdir(samplesFolder)) {
-  const content = await readFile(path.join(samplesFolder, name));
-  const form = new FormData();
-  form.append('fileCreatedAt', new Date(0).toISOString());
-  form.append('fileModifiedAt', new Date(0).toISOString());
-  form.append('assetData', new File([content], name));
-  const { id, status } = await call('POST', '/assets', { form });
+for (const name of names) {
+  const content = await readFile(path.join(samples, name));
+  const { id, status } = await api.upload(name, content);
   assert.equal(status, 'created', name);
   uploads.push({ id, name, sha1: hash(content) });
 }
-assert.ok(uploads.length > 0, 'no samples');
-
 for (const { id, name } of uploads) {
-  const thumbnail = await until(`the thumbnail of ${name}`, () => call('GET', `/assets/${id}/thumbnail`, { raw: true }));
-  const { originalPath } = await call('GET', `/assets/${id}`);
-  assert.match(originalPath, /^[A-Z]:\/[^\\]+$/, 'stored paths use forward slashes');
-  console.log(`ok   ${name}: thumbnail ${thumbnail.length} bytes, stored at ${originalPath}`);
+  const thumbnail = await until(`the thumbnail of ${name}`, () => api.call('GET', `/assets/${id}/thumbnail`, { raw: true }));
+  assert.ok(thumbnail.length > 500);
 }
+ok(`${uploads.length} uploads with thumbnails: ${names.join(', ')}`);
 
-const folders = await call('GET', '/view/folder/unique-paths');
-const listed = await Promise.all(folders.map((folder) => call('GET', `/view/folder?path=${encodeURIComponent(folder)}`)));
-assert.equal(listed.flat().length, uploads.length, 'the folder view lists every photo');
-const page = await fetch(`http://127.0.0.1:${port}/`).then((response) => response.text());
-assert.match(page, /<html/i, 'the website is served');
-console.log('ok   folder view and website');
+const { uploadedBytes, mappedBytes, limitBytes } = await until('the space used', async () => {
+  const storage = await engine.call('getStorage');
+  return storage.uploadedBytes > 0 && storage.mappedBytes > 0 && storage;
+});
+assert.equal(limitBytes, setup.storageLimitBytes);
+const shown = await api.call('GET', '/server/storage');
+assert.deepEqual([shown.diskSizeRaw, shown.diskUseRaw], [limitBytes, uploadedBytes], 'Immich shows the limit');
+ok(`storage: ${uploadedBytes} bytes uploaded, ${mappedBytes} bytes in the photo folder, limit shown in Immich`);
 
-await close();
+const policyFile = path.join(data, 'policy.json');
+const policy = JSON.parse(await readFile(policyFile, 'utf8'));
+await writeFile(policyFile, JSON.stringify({ ...policy, storageLimitInBytes: uploadedBytes + 100 }));
+await assert.rejects(api.upload('over.jpg', Buffer.concat([await readFile(path.join(samples, 'plain.jpg')), Buffer.from('3')])), (error) => {
+  assert.equal(error.status, 400);
+  assert.equal(JSON.parse(error.text).message, 'Quota has been exceeded!', 'the message phones understand');
+  return true;
+});
+await engine.call('setStorageLimit', { bytes: 3 * GIB });
+await api.upload('within.jpg', Buffer.concat([await readFile(path.join(samples, 'plain.jpg')), Buffer.from('3')]));
+ok('uploads stop at the limit and continue once it is raised, without a restart');
+
+// close and reopen
+assert.equal(await engine.quit(), 0);
 await sleep(1000);
 assert.equal(leftovers(), '', 'programs still running after closing');
-await assert.rejects(fetch(`${api}/server/ping`), 'the server still answers after closing');
-console.log('ok   closing stops everything');
+await assert.rejects(fetch(`${url}/api/server/ping`), 'the server still answers after closing');
+ok('closing stops everything');
 
-close = await start();
+engine = startEngine(app, data);
+await engine.call('launch', { hardware });
+const reopened = await engine.call('load');
+assert.deepEqual([reopened.state.phase, reopened.hasAdmin, reopened.storageLimitBytes], ['ready', true, 3 * GIB]);
 for (const { id, name, sha1 } of uploads) {
-  assert.equal(hash(await call('GET', `/assets/${id}/original`, { raw: true })), sha1, name);
+  assert.equal(hash(await api.call('GET', `/assets/${id}/original`, { raw: true })), sha1, name);
 }
-console.log('ok   every original is unchanged after reopening');
-await close();
+await engine.call('restart');
+await api.call('GET', `/assets/${uploads[0].id}`);
+ok('every original is unchanged after reopening');
+
+await engine.call('signIn', admin);
+await engine.call('removeFolder', { id: mappedFolder.id });
+const remaining = (await describeFolder(mapped)).filter(({ name }) => !name.endsWith('.xmp'));
+assert.deepEqual(remaining, before, 'removing a folder from Immich keeps its files');
+assert.deepEqual(await engine.call('getFolders'), []);
+assert.deepEqual(JSON.parse(await readFile(policyFile, 'utf8')).writableFolders, []);
+ok('removing the folder from Immich keeps every file');
+assert.equal(await engine.quit(), 0);

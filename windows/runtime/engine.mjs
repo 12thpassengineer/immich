@@ -1,0 +1,301 @@
+// The part of the app without a window. Immich.exe starts it and talks to it through its input and output.
+// Usage: node engine.mjs --data <folder for the database, settings and logs>
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { networkInterfaces } from 'node:os';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { createChannel } from './channel.mjs';
+import { analyseFolder, findMediaLocationProblem, findPhotoFolderProblem, getDrive, isInside } from './folders.mjs';
+import { getGraphicsEnv, testGraphics } from './graphics.mjs';
+import { ImmichClient } from './immich.mjs';
+import { assess, pickGraphics, planResources } from './machine.mjs';
+import { planDailyWork } from './schedule.mjs';
+import { Services, isPortFree } from './services.mjs';
+import { RESERVED_BYTES, Settings } from './settings.mjs';
+
+const { values: options } = parseArgs({ options: { data: { type: 'string' } } });
+if (!options.data) {
+  throw new Error('--data <folder> is required');
+}
+
+const app = path.resolve(import.meta.dirname, '..');
+const data = path.resolve(options.data);
+const settings = new Settings(data);
+const client = new ImmichClient(() => settings.values.port);
+const analyses = new Map();
+let graphics = [];
+let nightlyTimer;
+
+const services = new Services({ app, data, onState: (state) => channel.emit('state', state) });
+
+const readMediaTypes = async () => JSON.parse(await readFile(path.join(import.meta.dirname, 'media-types.json'), 'utf8'));
+
+/** How much of a drive Immich's photos take, straight from its database so it needs no sign-in. */
+const getUsage = async (root) => {
+  if (!services.isReady) {
+    return { uploadedBytes: 0, mappedBytes: 0 };
+  }
+  const { Client } = createRequire(path.join(app, 'server', 'package.json'))('pg');
+  const database = new Client(services.database);
+  await database.connect();
+  try {
+    const { rows } = await database.query(
+      `SELECT (SELECT COALESCE(SUM("quotaUsageInBytes"), 0) FROM "user") AS uploaded,
+        (SELECT COALESCE(SUM("asset_exif"."fileSizeInByte"), 0) FROM "asset"
+          INNER JOIN "asset_exif" ON "asset_exif"."assetId" = "asset"."id"
+          WHERE "asset"."libraryId" IS NOT NULL AND "asset"."deletedAt" IS NULL
+            AND LOWER(LEFT("asset"."originalPath", $1)) = $2) AS mapped`,
+      [root.length, root.replaceAll('\\', '/').toLowerCase()],
+    );
+    return { uploadedBytes: Number(rows[0].uploaded), mappedBytes: Number(rows[0].mapped) };
+  } finally {
+    await database.end();
+  }
+};
+
+const describeLocation = async (folder) => {
+  const drive = await getDrive(folder);
+  const { uploadedBytes, mappedBytes } = await getUsage(drive.root);
+  const leastBytes = Math.max(uploadedBytes, 1024 ** 3);
+  const mostBytes = uploadedBytes + drive.freeBytes - RESERVED_BYTES;
+  return {
+    path: path.resolve(folder),
+    drive,
+    uploadedBytes,
+    mappedBytes,
+    leastBytes,
+    mostBytes,
+    suggestedBytes: Math.min(mostBytes, Math.max(leastBytes, Math.round(uploadedBytes + drive.freeBytes * 0.8))),
+  };
+};
+
+const requireRoom = ({ leastBytes, mostBytes, drive }, limitBytes) => {
+  if (mostBytes < leastBytes) {
+    throw new Error(`Drive ${drive.root} has too little free space. Choose another drive.`);
+  }
+  if (!Number.isSafeInteger(limitBytes) || limitBytes < leastBytes || limitBytes > mostBytes) {
+    throw new Error('That limit is more than the drive has free, or less than Immich already uses.');
+  }
+};
+
+const requireWritableFolder = async (folder) => {
+  const probe = path.join(folder, `.immich-check-${process.pid}`);
+  try {
+    await mkdir(folder, { recursive: true });
+    await writeFile(probe, '');
+    await rm(probe);
+  } catch (error) {
+    throw new Error(`Windows would not let Immich save files in ${folder}. Choose another folder.`, { cause: error });
+  }
+};
+
+const isReadOnly = (folder) => !settings.values.writableFolders.some((writable) => isInside(writable, folder));
+
+const setReadOnly = (folders, readOnly) => {
+  const others = settings.values.writableFolders.filter((writable) => folders.every((folder) => !isInside(folder, writable)));
+  return settings.update({ writableFolders: readOnly ? others : [...others, ...folders] });
+};
+
+const addFolder = async ({ path: folder, readOnly }) => {
+  const absolute = path.resolve(folder);
+  const added = (await client.getFolders()).flatMap(({ paths }) => paths);
+  const { mediaLocation } = settings.values;
+  const problem = await findPhotoFolderProblem(absolute, { mediaLocation, added });
+  if (problem) {
+    throw new Error(problem);
+  }
+  // The rule comes first, so there is no moment when Immich knows the folder and could still change it.
+  await setReadOnly([absolute], readOnly);
+  await client.addFolder(absolute, { mediaLocation });
+};
+
+const getFolders = async () => {
+  const folders = await client.getFolders();
+  return folders.map((folder) => ({ ...folder, readOnly: folder.paths.every((item) => isReadOnly(item)) }));
+};
+
+const applyLimits = ({ cpus, memoryMb }) => channel.ask('applyLimits', { cpus, memoryMb });
+
+const start = async () => {
+  const { port, mediaLocation, resources, lastNightlyAt } = settings.values;
+  await applyLimits(resources);
+  const chosen = graphics.find(({ id, works }) => works && id === resources.graphics);
+  const { env, nightlyAt } = await planDailyWork({ mediaLocation, lastNightlyAt });
+  await services.start({
+    port,
+    mediaLocation,
+    policyFile: settings.policyFile,
+    secrets: await settings.loadSecrets(services.databaseFolder),
+    plan: planResources(resources),
+    env: {
+      ...env,
+      ...getGraphicsEnv(chosen, graphics),
+      IMMICH_CONFIG_MACHINE_LEARNING_ENABLED: 'false',
+    },
+  });
+  clearTimeout(nightlyTimer);
+  nightlyTimer = setTimeout(() => void settings.update({ lastNightlyAt: Date.now() }), nightlyAt - Date.now());
+  nightlyTimer.unref();
+};
+
+const getAddresses = () =>
+  Object.entries(networkInterfaces())
+    .filter(([name]) => !/loopback|vethernet|virtualbox|vmware|wsl|bluetooth/i.test(name))
+    .flatMap(([name, addresses]) => addresses.map((address) => ({ name, ...address })))
+    .filter(({ family, internal, address }) => family === 'IPv4' && !internal && !address.startsWith('169.254.'))
+    .map(({ name, address }) => ({ name, url: `http://${address}:${settings.values.port}` }));
+
+const assessHardware = async ({ hardware }) => {
+  graphics = await testGraphics(app, hardware.graphics);
+  return { ...assess(hardware, graphics), graphics, suggestedGraphics: pickGraphics(graphics)?.id ?? null };
+};
+
+const methods = {
+  /** What the app does when it opens, with or without its window. */
+  launch: async ({ hardware }) => {
+    await assessHardware({ hardware });
+    if (settings.values.setupComplete) {
+      await start();
+    }
+  },
+
+  load: async () => {
+    const { setupComplete, mediaLocation, storageLimitBytes, resources, port, pendingFolders } = settings.values;
+    return {
+      setupComplete,
+      mediaLocation,
+      storageLimitBytes,
+      resources,
+      pendingFolders,
+      url: `http://localhost:${port}`,
+      state: services.state,
+      hasAdmin: services.isReady ? await client.hasAdmin().catch(() => {}) : undefined,
+      admin: client.admin,
+    };
+  },
+
+  assess: assessHardware,
+
+  checkFolder: async ({ path: folder, added = [] }) => {
+    const problem = await findPhotoFolderProblem(folder, { mediaLocation: settings.values.mediaLocation, added });
+    if (problem) {
+      throw new Error(problem);
+    }
+    return { path: path.resolve(folder) };
+  },
+
+  analyseFolder: async ({ path: folder }) => {
+    const controller = new AbortController();
+    analyses.get(folder)?.abort();
+    analyses.set(folder, controller);
+    try {
+      return await analyseFolder(folder, {
+        mediaTypes: await readMediaTypes(),
+        signal: controller.signal,
+        onProgress: (total) => channel.emit('folderProgress', { path: folder, ...total }),
+      });
+    } finally {
+      if (analyses.get(folder) === controller) {
+        analyses.delete(folder);
+      }
+    }
+  },
+
+  cancelAnalysis: ({ path: folder }) => analyses.get(folder)?.abort(),
+
+  describeLocation: async ({ path: folder }) => {
+    const problem = await findMediaLocationProblem(folder);
+    if (problem) {
+      throw new Error(problem);
+    }
+    return describeLocation(folder);
+  },
+
+  completeSetup: async ({ mediaLocation, storageLimitBytes, resources, folders }) => {
+    const location = path.resolve(mediaLocation);
+    const problem = await findMediaLocationProblem(location);
+    if (problem) {
+      throw new Error(problem);
+    }
+    requireRoom(await describeLocation(location), storageLimitBytes);
+    await requireWritableFolder(location);
+    let { port } = settings.values;
+    while (!(await isPortFree(port))) {
+      port++;
+    }
+    await settings.update({
+      setupComplete: true,
+      mediaLocation: location,
+      storageLimitBytes,
+      resources,
+      pendingFolders: folders,
+      port,
+    });
+  },
+
+  start,
+  stop: () => services.stop(),
+  restart: async () => {
+    await services.stop();
+    await start();
+  },
+
+  createAdmin: async (account) => {
+    await client.createAdmin(account);
+    const problems = [];
+    for (const folder of settings.values.pendingFolders) {
+      await addFolder(folder).catch((error) => problems.push(`${folder.path}: ${error.message}`));
+    }
+    await settings.update({ pendingFolders: [] });
+    return { problems };
+  },
+
+  signIn: (account) => client.signIn(account),
+  signOut: () => client.signOut(),
+
+  getFolders,
+  addFolder,
+  scanFolder: ({ id }) => client.scanFolder(id),
+  setFolderAccess: async ({ id, readOnly }) => setReadOnly(await client.getFolder(id), readOnly),
+  removeFolder: async ({ id }) => {
+    const folders = await client.getFolder(id);
+    await client.removeFolder(id);
+    await setReadOnly(folders, true);
+  },
+
+  getStorage: async () => {
+    const { mediaLocation, storageLimitBytes } = settings.values;
+    return { ...(await describeLocation(mediaLocation)), limitBytes: storageLimitBytes };
+  },
+
+  setStorageLimit: async ({ bytes }) => {
+    requireRoom(await describeLocation(settings.values.mediaLocation), bytes);
+    await settings.update({ storageLimitBytes: bytes });
+  },
+
+  setResources: async ({ cpus, memoryMb, graphics: chosen }) => {
+    await settings.update({ resources: { cpus, memoryMb, graphics: chosen } });
+  },
+
+  getAddresses,
+};
+
+const quit = async () => {
+  for (const analysis of analyses.values()) {
+    analysis.abort();
+  }
+  await services.stop();
+  process.exit(0);
+};
+
+const channel = createChannel({
+  input: process.stdin,
+  output: process.stdout,
+  methods: { ...methods, quit },
+  onClose: () => void quit(),
+});
+
+await access(data).catch(() => mkdir(data, { recursive: true }));
+await settings.load();
+channel.emit('loaded', {});

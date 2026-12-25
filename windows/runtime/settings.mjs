@@ -1,0 +1,80 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+// Kept free on the drive whatever the limit is, so the database and other programs always have room to work.
+export const RESERVED_BYTES = 2 * 1024 ** 3;
+
+const defaults = {
+  setupComplete: false,
+  port: 2283,
+  mediaLocation: '',
+  storageLimitBytes: null,
+  // Photo folders Immich may change. Every other folder is read-only.
+  writableFolders: [],
+  // Chosen during setup, and added once there is an admin to add them.
+  pendingFolders: [],
+  resources: { cpus: 0, memoryMb: 0, graphics: null },
+  lastNightlyAt: 0,
+};
+
+export const toForwardSlashes = (value) => value.replaceAll('\\', '/');
+
+const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
+
+// Written beside the old file and then swapped, so a power cut can never leave half a file.
+const writeJson = async (file, content) => {
+  await writeFile(`${file}.tmp`, JSON.stringify(content, undefined, 2), { flush: true });
+  await rename(`${file}.tmp`, file);
+};
+
+export class Settings {
+  #folder;
+  #file;
+  #saving = Promise.resolve();
+
+  constructor(folder) {
+    this.#folder = folder;
+    this.#file = path.join(folder, 'settings.json');
+    this.policyFile = path.join(folder, 'policy.json');
+    this.values = structuredClone(defaults);
+  }
+
+  async load() {
+    await mkdir(this.#folder, { recursive: true });
+    if (existsSync(this.#file)) {
+      this.values = { ...structuredClone(defaults), ...(await readJson(this.#file)) };
+    }
+  }
+
+  async update(patch) {
+    Object.assign(this.values, patch);
+    this.#saving = this.#saving.catch(() => {}).then(() => this.#save());
+    await this.#saving;
+  }
+
+  async #save() {
+    await writeJson(this.#file, this.values);
+    // Immich's server reads this file whenever it changes, so new rules apply at once.
+    await writeJson(this.policyFile, {
+      storageLimitInBytes: this.values.storageLimitBytes,
+      reservedInBytes: RESERVED_BYTES,
+      writableFolders: this.values.writableFolders.map((folder) => toForwardSlashes(folder)),
+    });
+  }
+
+  async loadSecrets(databaseFolder) {
+    const file = path.join(this.#folder, 'secrets.json');
+    if (existsSync(file)) {
+      return readJson(file);
+    }
+    if (existsSync(databaseFolder)) {
+      throw new Error(`${file} is missing. It holds the database password, so restore it from a backup.`);
+    }
+    const newPassword = () => randomBytes(24).toString('hex');
+    const secrets = { databasePassword: newPassword(), queuePassword: newPassword() };
+    await writeJson(file, secrets);
+    return secrets;
+  }
+}

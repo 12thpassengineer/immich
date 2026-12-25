@@ -66,7 +66,7 @@ jobs:
         id: part
         with:
           path: ${{ runner.temp }}/server.tar
-          key: part-server-${{ env.VIPS_VERSION }}-${{ hashFiles('server/**', 'web/**', 'native/**', 'packages/**', 'i18n/**', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.pnpmfile.cjs', '.github/workflows/windows-app.yml') }}
+          key: part-server-${{ env.VIPS_VERSION }}-${{ hashFiles('server/**', 'web/**', 'native/**', 'packages/**', 'i18n/**', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.pnpmfile.cjs') }}-1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: engine
         if: steps.part.outputs.cache-hit != 'true'
@@ -267,7 +267,16 @@ jobs:
           Copy-Item (Get-Command node).Source "$app\node\node.exe"
           Copy-Item "$app\postgres\bin\vcruntime140*.dll", "$app\postgres\bin\msvcp140.dll" "$app\node"
           Copy-Item windows\runtime, LICENSE $app -Recurse
-          Get-ChildItem $app -Directory | ForEach-Object { '{0,-10} {1,6:n0} MB' -f $_.Name, ((Get-ChildItem $_ -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }
+          $mimeTypes = ([Uri] "$app\server\dist\utils\mime-types.js").AbsoluteUri
+          @"
+          import { writeFileSync } from 'node:fs';
+          import { mimeTypes } from '$mimeTypes';
+          const video = mimeTypes.getSupportedFileExtensions().filter((extension) => mimeTypes.isVideo('a' + extension));
+          const image = mimeTypes.getSupportedFileExtensions().filter((extension) => !video.includes(extension));
+          writeFileSync(process.argv[2], JSON.stringify({ image, video }));
+          "@ | Set-Content "$env:RUNNER_TEMP\media-types.mjs"
+          node "$env:RUNNER_TEMP\media-types.mjs" "$app\runtime\media-types.json"
+          Get-Content "$app\runtime\media-types.json"          Get-ChildItem $app -Directory | ForEach-Object { '{0,-10} {1,6:n0} MB' -f $_.Name, ((Get-ChildItem $_ -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }
       - name: Use it like a person would
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -279,10 +288,11 @@ jobs:
           foreach ($file in 'formats/avif/8bit-sRGB.avif', 'formats/raw/Canon/EOS_30D.CR2') {
             Invoke-WebRequest "https://raw.githubusercontent.com/immich-app/test-assets/main/$file" -OutFile "$samples\$(Split-Path $file -Leaf)"
           }
-          node windows/checks/whole-app.mjs "$env:RUNNER_TEMP\Immich" "$env:RUNNER_TEMP\My Photos" $samples
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\work" | Out-Null
+          node windows/checks/whole-app.mjs "$env:RUNNER_TEMP\Immich" "$env:RUNNER_TEMP\work" $samples
       - name: Show logs
         if: failure()
-        run: Get-ChildItem "$env:RUNNER_TEMP\My Photos\logs" | ForEach-Object { "===== $($_.Name)"; Get-Content $_ -Tail 80 }
+        run: Get-ChildItem "$env:RUNNER_TEMP\work\App data\logs" | ForEach-Object { "===== $($_.Name)"; Get-Content $_ -Tail 80 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Immich-Windows
