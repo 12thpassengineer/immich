@@ -49,7 +49,9 @@ internal sealed class MainWindow : Form
     {
         try
         {
-            var environment = await CoreWebView2Environment.CreateAsync(null, _profileFolder);
+            // The checks use this to look inside the window. Windows ignores its own setting for it in elevated programs.
+            var options = new CoreWebView2EnvironmentOptions(Environment.GetEnvironmentVariable("IMMICH_WEBVIEW2_ARGUMENTS"));
+            var environment = await CoreWebView2Environment.CreateAsync(null, _profileFolder, options);
             await _view.EnsureCoreWebView2Async(environment);
             var page = _view.CoreWebView2;
             page.Settings.AreDefaultContextMenusEnabled = false;

@@ -286,8 +286,20 @@ jobs:
         run: |
           Get-ChildItem "$env:RUNNER_TEMP\work\Window data\logs" -ErrorAction SilentlyContinue | ForEach-Object { "===== $($_.Name)"; Get-Content $_ -Tail 40 }
           Get-WinEvent -LogName Application -MaxEvents 200 | Where-Object { $_.LevelDisplayName -eq 'Error' -and $_.Message -match 'Immich' } | Select-Object -First 3 | ForEach-Object { "===== $($_.ProviderName)"; $_.Message }
-          "WebView2: $((Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv)"
-          Get-Process Immich, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Name, Id, MainWindowTitle
+          $env:IMMICH_APP_DATA = "$env:RUNNER_TEMP\work\Diagnosis"
+          $env:IMMICH_WEBVIEW2_ARGUMENTS = '--remote-debugging-port=9334'
+          $process = Start-Process "$env:RUNNER_TEMP\Setup only\Immich.exe" -PassThru
+          Start-Sleep -Seconds 12
+          "exited: $($process.HasExited) $($process.ExitCode)"
+          Get-ChildItem $env:IMMICH_APP_DATA -Recurse -Depth 1 | ForEach-Object FullName
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Immich|msedgewebview2|node' } | ForEach-Object { "$($_.Name): $($_.CommandLine)".Substring(0, [Math]::Min(330, "$($_.Name): $($_.CommandLine)".Length)) }
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $all = [System.Windows.Automation.Condition]::TrueCondition
+          [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $all) | Where-Object { $_.Current.ProcessId -eq $process.Id } | ForEach-Object {
+            "window: $($_.Current.Name)"
+            $_.FindAll('Descendants', $all) | Select-Object -First 40 | ForEach-Object { "   $($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" }
+          }
+          try { (Invoke-WebRequest http://127.0.0.1:9334/json -TimeoutSec 5).Content } catch { $_.Exception.Message }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: part-window

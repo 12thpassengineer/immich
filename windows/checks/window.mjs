@@ -26,7 +26,7 @@ const open = (...options) =>
     env: {
       ...process.env,
       IMMICH_APP_DATA: path.join(work, 'Window data'),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333',
+      IMMICH_WEBVIEW2_ARGUMENTS: '--remote-debugging-port=9333',
     },
   });
 
