@@ -33,6 +33,7 @@ import {
 } from 'src/utils/database-backups.js';
 import { ImmichFileResponse } from 'src/utils/file.js';
 import { handlePromiseError } from 'src/utils/misc.js';
+import { getPostgresBinary, nullDevice } from 'src/utils/platform.js';
 
 @Injectable()
 export class DatabaseBackupService {
@@ -207,7 +208,7 @@ export class DatabaseBackupService {
         args.push(
           // used for progress monitoring
           '--echo-all',
-          '--output=/dev/null',
+          `--output=${nullDevice}`,
         );
         break;
       }
@@ -219,7 +220,7 @@ export class DatabaseBackupService {
     }
 
     return {
-      bin: `/usr/lib/postgresql/${databaseMajorVersion}/bin/${bin}`,
+      bin: getPostgresBinary(bin, databaseMajorVersion),
       args,
       databaseUsername,
       databasePassword,

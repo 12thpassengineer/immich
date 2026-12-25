@@ -20,6 +20,7 @@ import { BaseService } from 'src/services/base.service.js';
 import type { VideoInterfaces } from 'src/types.js';
 import { isVideoStreamSessionPkConstraint } from 'src/utils/database.js';
 import { BaseConfig } from 'src/utils/media.js';
+import { isWindows } from 'src/utils/platform.js';
 
 type Session = {
   assetId: string;
@@ -349,7 +350,7 @@ export class TranscodingService extends BaseService {
   }
 
   private pauseTranscode(session: Session) {
-    if (session.paused || !session.process) {
+    if (isWindows || session.paused || !session.process) {
       return;
     }
     session.process.kill('SIGSTOP');

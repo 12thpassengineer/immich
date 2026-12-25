@@ -5,7 +5,10 @@ on:
   push:
     branches: [feature/windows-app]
     paths:
-      - 'windows/**'
+      - 'windows/checks/database.sql'
+      - 'windows/checks/job-queue.mjs'
+      - 'windows/checks/folder-scanner.mjs'
+      - 'windows/patches/**'
       - '.github/workflows/windows-feasibility.yml'
 
 permissions:

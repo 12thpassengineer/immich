@@ -33,6 +33,7 @@ import type {
   VideoPacketInfo,
 } from 'src/types.js';
 import { handlePromiseError } from 'src/utils/misc.js';
+import { nullDevice } from 'src/utils/platform.js';
 
 const probe = (input: string, options: string[]): Promise<FfprobeData> =>
   new Promise((resolve, reject) =>
@@ -342,7 +343,7 @@ export class MediaRepository {
     // recommended for vp9 for better quality and compression
     return new Promise((resolve, reject) => {
       // first pass output is not saved as only the .log file is needed
-      this.configureFfmpegCall(input, '/dev/null', options)
+      this.configureFfmpegCall(input, nullDevice, options)
         .addOptions('-pass', '1')
         .addOptions('-passlogfile', output)
         .addOptions('-f null')

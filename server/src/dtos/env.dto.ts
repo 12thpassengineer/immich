@@ -1,5 +1,6 @@
 import z from 'zod';
 import { ImmichEnvironmentSchema, LogFormatSchema, LogLevelSchema } from 'src/enum.js';
+import { isWindows } from 'src/utils/platform.js';
 import { IsIPRange } from 'src/validation.js';
 
 // TODO import from sql-tools once the swagger plugin supports external enums
@@ -12,7 +13,10 @@ enum DatabaseSslMode {
 }
 
 const DatabaseSslModeSchema = z.enum(DatabaseSslMode).describe('Database SSL mode').meta({ id: 'DatabaseSslMode' });
-const absolutePath = z.string().regex(/^\//, 'Must be an absolute path').optional();
+const absolutePath = z
+  .string()
+  .regex(isWindows ? /^[A-Za-z]:\// : /^\//, 'Must be an absolute path')
+  .optional();
 /**
 Treat certain strings as booleans and coerce them to boolean
 Ideal for environment variables that are strings but should be treated as booleans

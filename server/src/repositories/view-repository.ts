@@ -5,6 +5,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { asUuid, withExif } from 'src/utils/database.js';
+import { toFolderPrefix } from 'src/utils/platform.js';
 
 const escapeLikePattern = (value: string) => value.replaceAll(/[\\%_]/g, String.raw`\$&`);
 
@@ -32,7 +33,7 @@ export class ViewRepository {
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   async getAssetsByOriginalPath(userId: string, partialPath: string) {
     const directory = trim(partialPath, '/');
-    const prefix = escapeLikePattern(directory ? `/${directory}/` : '/');
+    const prefix = escapeLikePattern(toFolderPrefix(directory));
 
     return this.db
       .selectFrom('asset')
