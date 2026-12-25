@@ -178,7 +178,7 @@ await page.getByLabel('Password, at least 8 characters').fill('admin-password');
 await page.getByLabel('Password again').fill('admin-password');
 await page.getByRole('button', { name: 'Create account' }).click();
 await heading(page, 'Immich is running', 600_000);
-await page.getByText('Connect a phone').waitFor();
+await page.getByRole('heading', { name: 'Connect a phone' }).waitFor();
 await checkLayout(page, 'Home');
 ok('setup finishes with Immich running');
 
