@@ -59,9 +59,13 @@ jobs:
           mise run //:plugins
           mise run //native:node:build
           failed=''
-          mise run //server:format || failed="$failed format"
-          mise run //server:lint || failed="$failed lint"
-          mise run //server:check || failed="$failed types"
+          mise run //server:format & format=$!
+          mise run //server:lint & lint=$!
+          mise run //server:check & types=$!
+          wait $format || failed="$failed format"
+          wait $lint || failed="$failed lint"
+          wait $types || failed="$failed types"
+          case "$failed" in *format*) mise run //server:format-fix || true; git diff -- server ;; esac
           mise run //server:test --run || failed="$failed tests"
           if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
   server:

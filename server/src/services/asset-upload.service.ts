@@ -128,7 +128,8 @@ export class AssetUploadService extends BaseService {
         (await findLibraryCopy(
           { asset: this.assetRepository, crypto: this.cryptoRepository },
           { ownerId: auth.user.id, name: assetData.originalFileName, size: uploadLength, checksum },
-        ));      if (duplicateId) {
+        ));
+      if (duplicateId) {
         if (isResumable) {
           setComplete(res, true);
         }

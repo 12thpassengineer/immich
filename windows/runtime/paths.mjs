@@ -16,9 +16,12 @@ if (process.platform === 'win32') {
   path.sep = '/';
   syncBuiltinESMExports();
 
-  // Some of Immich's libraries load code by its path, which Node.js only accepts as a URL on Windows.
+  // Some of Immich's libraries import code by its path, which Node.js only accepts as a URL on Windows.
+  // require() is the other way around: it only accepts paths.
   registerHooks({
-    resolve: (specifier, context, next) =>
-      next(/^[a-z]:[\\/]/i.test(specifier) ? pathToFileURL(specifier).href : specifier, context),
+    resolve: (specifier, context, next) => {
+      const isImportedPath = context.conditions.includes('import') && /^[a-z]:[\\/]/i.test(specifier);
+      return next(isImportedPath ? pathToFileURL(specifier).href : specifier, context);
+    },
   });
 }
