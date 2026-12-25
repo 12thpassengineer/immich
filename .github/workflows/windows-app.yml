@@ -350,6 +350,13 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
+          # GitHub drops saved copies when space runs out. An earlier run may still have the finished library.
+          for run in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow windows-app.yml --limit 30 --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "part-libvips" 2>/dev/null && [ -f libvips.zip ]; then
+              echo "reused from run $run"
+              exit 0
+            fi
+          done
           git clone --depth 1 --branch "v$VIPS_VERSION" https://github.com/libvips/build-win64-mxe.git builder
           cd builder
           ./build.sh --with-hevc --target x86_64-w64-mingw32.shared vips-all
@@ -358,7 +365,7 @@ jobs:
         with:
           name: part-libvips
           path: libvips.zip
-          retention-days: 2
+          retention-days: 90
 
   vault:
     name: Use the encrypted vault
