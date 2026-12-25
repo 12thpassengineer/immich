@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Kysely, sql } from 'kysely';
+import { Kysely, Transaction, sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { Chunked, DummyValue, GenerateSql } from 'src/decorators.js';
-import { AssetVisibility } from 'src/enum.js';
+import { AssetFileType, AssetVisibility, ChecksumAlgorithm } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { anyUuid, asUuid } from 'src/utils/database.js';
 import { getFolderChain } from 'src/utils/folder.js';
@@ -52,6 +52,7 @@ export class FolderRepository {
         'folder.parentId',
         'folder.name',
         'folder.path',
+        'folder.deletedAt',
         'access.shares',
         'access.canDownload',
         'access.canAdd',
@@ -173,23 +174,180 @@ export class FolderRepository {
         oc
           .columns(['ownerId', 'path'])
           .where('libraryId', 'is', null)
-          .doUpdateSet((eb) => ({ name: eb.ref('excluded.name') })),
+          .doUpdateSet((eb) => ({ name: eb.ref('excluded.name'), deletedAt: null })),
       )
       .returningAll()
       .executeTakeFirstOrThrow();
   }
 
-  async rename(id: string, name: string) {
+  async relocate(
+    id: string,
+    target: { name: string; path: string; parent?: { id: string; ancestors: string[] } },
+    { getChecksum, moveOnDisk }: { getChecksum: (path: string) => Buffer; moveOnDisk?: () => Promise<void> },
+  ) {
     await this.db.transaction().execute(async (tx) => {
-      const folder = await tx.selectFrom('folder').selectAll().where('id', '=', asUuid(id)).executeTakeFirstOrThrow();
-      const path = `${folder.path.slice(0, folder.path.lastIndexOf('/'))}/${name}`;
-      await tx.updateTable('folder').set({ name }).where('id', '=', asUuid(id)).execute();
+      const folder = await tx
+        .selectFrom('folder')
+        .selectAll()
+        .where('id', '=', asUuid(id))
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      const inFolder = sql<string[]>`array[${id}]::uuid[]`;
+      const start = folder.path.length + 1;
+
+      if (folder.libraryId) {
+        const assets = await tx
+          .selectFrom('asset')
+          .innerJoin('folder_asset', 'folder_asset.assetId', 'asset.id')
+          .innerJoin('folder', 'folder.id', 'folder_asset.folderId')
+          .select(['asset.id', 'asset.originalPath'])
+          .where('folder.ancestors', '@>', inFolder)
+          .execute();
+        const moved = assets.map((asset) => ({
+          id: asset.id,
+          path: target.path + asset.originalPath.slice(folder.path.length),
+        }));
+        await this.setPaths(tx, moved, getChecksum);
+        await tx
+          .updateTable('asset_file')
+          .from('folder_asset')
+          .innerJoin('folder', 'folder.id', 'folder_asset.folderId')
+          .set({ path: sql<string>`${target.path}::text || substr(asset_file.path, ${start}::integer)` })
+          .whereRef('folder_asset.assetId', '=', 'asset_file.assetId')
+          .where('folder.ancestors', '@>', inFolder)
+          .where('asset_file.type', '=', AssetFileType.Sidecar)
+          .where((eb) => eb(eb.fn('starts_with', ['asset_file.path', eb.val(`${folder.path}/`)]), '=', sql.lit(true)))
+          .execute();
+      }
+
       await tx
         .updateTable('folder')
-        .set({ path: sql<string>`${path}::text || substr(path, ${folder.path.length + 1}::integer)` })
-        .where('ancestors', '@>', sql<string[]>`array[${id}]::uuid[]`)
+        .set({
+          path: sql<string>`${target.path}::text || substr(path, ${start}::integer)`,
+          ancestors: sql<
+            string[]
+          >`${target.parent?.ancestors ?? []}::uuid[] || ancestors[array_position(ancestors, ${id}::uuid):]`,
+        })
+        .where('ancestors', '@>', inFolder)
         .execute();
+      await tx
+        .updateTable('folder')
+        .set({ name: target.name, parentId: target.parent?.id ?? null })
+        .where('id', '=', asUuid(id))
+        .execute();
+      await moveOnDisk?.();
     });
+  }
+
+  private async setPaths(
+    tx: Transaction<DB>,
+    assets: { id: string; path: string }[],
+    getChecksum: (path: string) => Buffer,
+  ) {
+    for (let start = 0; start < assets.length; start += 1000) {
+      const batch = assets.slice(start, start + 1000);
+      const checksums = batch.map(({ path }) => getChecksum(path).toString('hex'));
+      await sql`
+        UPDATE "asset"
+        SET "originalPath" = moved.path,
+          "checksum" = decode(moved.checksum, 'hex'),
+          "checksumAlgorithm" = ${sql.lit(ChecksumAlgorithm.sha1Path)}
+        FROM unnest(
+          ${batch.map(({ id }) => id)}::uuid[],
+          ${batch.map(({ path }) => path)}::text[],
+          ${checksums}::text[]
+        ) AS moved(id, path, checksum)
+        WHERE "asset"."id" = moved.id
+      `.execute(tx);
+    }
+  }
+
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  getAssetsToMove(ids: string[]) {
+    return this.db
+      .selectFrom('asset')
+      .leftJoin('folder_asset', 'folder_asset.assetId', 'asset.id')
+      .leftJoin('asset_file as sidecar', (join) =>
+        join
+          .onRef('sidecar.assetId', '=', 'asset.id')
+          .on('sidecar.type', '=', sql.lit(AssetFileType.Sidecar))
+          .on('sidecar.isEdited', '=', false),
+      )
+      .select([
+        'asset.id',
+        'asset.ownerId',
+        'asset.libraryId',
+        'asset.originalPath',
+        'asset.originalFileName',
+        'asset.livePhotoVideoId',
+        'folder_asset.folderId',
+        'sidecar.path as sidecarPath',
+      ])
+      .where('asset.id', '=', anyUuid(ids))
+      .execute();
+  }
+
+  async relocateAsset(
+    id: string,
+    target: { libraryId: string; folderId: string; path: string; name: string; sidecarPath?: string },
+    { getChecksum, moveOnDisk }: { getChecksum: (path: string) => Buffer; moveOnDisk: () => Promise<void> },
+  ) {
+    const { libraryId, folderId, path, name, sidecarPath } = target;
+    await this.db.transaction().execute(async (tx) => {
+      await this.setPaths(tx, [{ id, path }], getChecksum);
+      await tx
+        .updateTable('asset')
+        .set({ libraryId, isExternal: true, originalFileName: name })
+        .where('id', '=', asUuid(id))
+        .execute();
+      await tx
+        .insertInto('folder_asset')
+        .values({ assetId: id, folderId })
+        .onConflict((oc) => oc.column('assetId').doUpdateSet({ folderId }))
+        .execute();
+      if (sidecarPath) {
+        await tx
+          .updateTable('asset_file')
+          .set({ path: sidecarPath })
+          .where('assetId', '=', asUuid(id))
+          .where('type', '=', AssetFileType.Sidecar)
+          .where('isEdited', '=', false)
+          .execute();
+      }
+      await moveOnDisk();
+    });
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID] })
+  getAssetIds(folderId: string) {
+    return this.db
+      .selectFrom('asset')
+      .innerJoin('folder_asset', 'folder_asset.assetId', 'asset.id')
+      .innerJoin('folder', 'folder.id', 'folder_asset.folderId')
+      .select('asset.id')
+      .where('folder.ancestors', '@>', sql<string[]>`array[${folderId}]::uuid[]`)
+      .where('asset.deletedAt', 'is', null)
+      .execute();
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async hide(id: string) {
+    await this.db
+      .updateTable('folder')
+      .set({ deletedAt: new Date() })
+      .where('ancestors', '@>', sql<string[]>`array[${id}]::uuid[]`)
+      .execute();
+  }
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
+  async isPathTaken(ownerId: string, path: string) {
+    const folder = await this.db
+      .selectFrom('folder')
+      .select('id')
+      .where('ownerId', '=', asUuid(ownerId))
+      .where('libraryId', 'is', null)
+      .where('path', '=', path)
+      .executeTakeFirst();
+    return !!folder;
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
@@ -331,7 +489,7 @@ export class FolderRepository {
       .execute();
   }
 
-  private upsertLibraryFolder(folder: {
+  upsertLibraryFolder(folder: {
     ownerId: string;
     libraryId: string;
     name: string;
@@ -347,7 +505,7 @@ export class FolderRepository {
         oc
           .columns(['libraryId', 'path'])
           .where('libraryId', 'is not', null)
-          .doUpdateSet((eb) => ({ name: eb.ref('excluded.name') })),
+          .doUpdateSet((eb) => ({ name: eb.ref('excluded.name'), deletedAt: null })),
       )
       .returning(['id', 'ancestors'])
       .executeTakeFirstOrThrow();

@@ -27,6 +27,7 @@ const FolderResponseSchema = z
     path: z.string().describe('Path of the folder'),
     owner: UserResponseSchema,
     isExternal: z.boolean().describe('Is part of an external library'),
+    isReadOnly: z.boolean().describe('The files on the computer cannot be changed'),
     isShared: z.boolean().describe('Is shared with the user by someone else'),
     canView: z.boolean().describe('Can view the photos in the folder'),
     canManage: z.boolean().describe('Can manage who the folder is shared with'),
@@ -50,7 +51,12 @@ export class FolderCreateDto extends createZodDto(
     .meta({ id: 'FolderCreateDto' }),
 ) {}
 export class FolderUpdateDto extends createZodDto(
-  z.object({ name: FolderNameSchema }).meta({ id: 'FolderUpdateDto' }),
+  z
+    .object({
+      name: FolderNameSchema.optional(),
+      parentId: z.uuidv4().nullable().optional().describe('Folder to move it to, or null for the top level'),
+    })
+    .meta({ id: 'FolderUpdateDto' }),
 ) {}
 export class FolderTimelineDto extends createZodDto(
   z.object({ inTimeline: z.boolean().describe('Show the folder in the timeline') }).meta({ id: 'FolderTimelineDto' }),

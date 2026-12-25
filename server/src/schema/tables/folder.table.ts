@@ -51,6 +51,9 @@ export class FolderTable {
   @UpdateDateColumn()
   updatedAt!: Generated<Timestamp>;
 
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  deletedAt!: Timestamp | null;
+
   @UpdateIdColumn({ index: true })
   updateId!: Generated<string>;
 }
