@@ -1,3 +1,4 @@
+import AlbumFromFoldersModal from '#lib/modals/AlbumFromFoldersModal.svelte';
 import { createAlbumMutation } from '#lib/queries/album.query.ts';
 import { executeMutation } from '#lib/queries/client.ts';
 import { Route } from '#lib/route.ts';
@@ -11,6 +12,7 @@ import {
   type AlbumViewSettings,
 } from '#lib/stores/preferences.store.ts';
 import type { AlbumResponseDto } from '@immich/sdk';
+import { modalManager } from '@immich/ui';
 import { orderBy } from 'lodash-es';
 import { get } from 'svelte/store';
 import { goto } from '$app/navigation';
@@ -24,6 +26,13 @@ export const createAlbumAndRedirect = (name?: string, assetIds?: string[]) =>
   executeMutation(createAlbumMutation, [{ createAlbumDto: { albumName: name ?? '', assetIds } }], {
     onSuccess: (album) => void goto(Route.viewAlbum(album)),
   });
+
+export const createAlbumFromFolders = async () => {
+  const albums = await modalManager.show(AlbumFromFoldersModal);
+  if (albums?.length === 1) {
+    await goto(Route.viewAlbum(albums[0]));
+  }
+};
 
 /**
 -------------

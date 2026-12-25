@@ -102,7 +102,9 @@ const useFolder = async (folder) => {
   settings.use(getSystemFolder(folder));
   services.use(getSystemFolder(folder));
   await settings.load();
-  settings.values.mediaLocation = folder; // its drive may have another letter now
+  if (settings.values.mediaLocation !== folder) {
+    await settings.update({ mediaLocation: folder }); // its drive has another letter now
+  }
 };
 
 const describeLocation = async (folder) => {
@@ -448,6 +450,7 @@ const findFolder = async () => {
       await home.tidyProfile();
     }
   } catch (error) {
+    console.error(error); // kept in engine.log, as the window may only say that the admin has to sign in
     settings.values.setupComplete = true;
     findProblem = error.message;
   }

@@ -8,6 +8,7 @@ on:
       - 'windows/**'
       - 'server/**'
       - 'web/**'
+      - 'i18n/**'
       - 'native/**'
       - 'packages/**'
       - '.github/workflows/windows-app.yml'
@@ -67,6 +68,30 @@ jobs:
           wait $types || failed="$failed types"
           case "$failed" in *format*) mise run //server:format-fix || true; git diff -- server ;; esac
           mise run //server:test --run || failed="$failed tests"
+          if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
+  website-tests:
+    name: Website tests on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
+        with:
+          github_token: ${{ github.token }}
+      - name: Test
+        shell: bash
+        run: |
+          mise run //:sdk:install
+          mise run //:sdk:build
+          mise run //web:install
+          mise run //web:playwright-install
+          failed=''
+          mise run //web:check || failed="$failed types"
+          mise run //web:lint || failed="$failed lint"
+          mise run //web:test --run || failed="$failed tests"
+          mise run //web:format || { failed="$failed format"; mise run //web:format-fix || true; git diff -- web; }
           if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
   server:
     name: Server and website

@@ -26,3 +26,12 @@ export const getAssetsByOriginalPathQuery = (path: string) =>
     queryKey: QueryKeys.folderAssets({ path }),
     queryFn: ({ signal }) => getAssetsByOriginalPath({ path }, { signal }),
   });
+
+export const getAssetIdsInFolders = async (folders: string[]) => {
+  const ids: string[] = [];
+  for (const path of folders) {
+    const assets = await getAssetsByOriginalPath({ path });
+    ids.push(...assets.map(({ id }) => id));
+  }
+  return ids;
+};

@@ -2,8 +2,10 @@ import { authManager } from '#lib/managers/auth-manager.svelte.ts';
 import { eventManager } from '#lib/managers/event-manager.svelte.ts';
 import { asMutation, queryClient } from '#lib/queries/client.ts';
 import { QueryKeys } from '#lib/queries/query-keys.ts';
+import { getAssetIdsInFolders } from '#lib/queries/view.query.ts';
 import { Route } from '#lib/route.ts';
 import { findOrFail } from '#lib/utils/array-utils.ts';
+import type { FolderAlbum } from '#lib/utils/folder-album-utils.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
 import {
   AlbumUserRole,
@@ -111,6 +113,20 @@ const onAlbumAssetsChange = (ids: string[]) =>
 export const createAlbumMutation = () =>
   asMutation(createAlbum, {
     onSuccess: onAlbumChange,
+    meta: { error: { toast: 'errors.failed_to_create_album' } },
+  });
+
+export const createAlbumsFromFoldersMutation = () =>
+  mutationOptions({
+    mutationFn: async (folderAlbums: FolderAlbum[]) => {
+      const albums: AlbumResponseDto[] = [];
+      for (const { albumName, folders } of folderAlbums) {
+        const assetIds = await getAssetIdsInFolders(folders);
+        albums.push(await createAlbum({ createAlbumDto: { albumName, assetIds } }));
+      }
+      return albums;
+    },
+    onSettled: invalidateAlbums,
     meta: { error: { toast: 'errors.failed_to_create_album' } },
   });
 

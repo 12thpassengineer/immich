@@ -13,6 +13,7 @@
   import {
     collapseAllAlbumGroups,
     createAlbumAndRedirect,
+    createAlbumFromFolders,
     expandAllAlbumGroups,
     findFilterOption,
     findGroupOptionMetadata,
@@ -29,6 +30,7 @@
     mdiArrowUpThin,
     mdiFolderArrowDownOutline,
     mdiFolderArrowUpOutline,
+    mdiFolderPlusOutline,
     mdiFolderRemoveOutline,
     mdiFormatListBulletedSquare,
     mdiPlusBoxOutline,
@@ -136,6 +138,18 @@
   color="secondary"
 >
   <p class="hidden md:block">{$t('create_album')}</p>
+</Button>
+
+<!-- Create Album From Folders -->
+<Button
+  leadingIcon={mdiFolderPlusOutline}
+  aria-label={$t('album_from_folders')}
+  onclick={() => createAlbumFromFolders()}
+  size="small"
+  variant="ghost"
+  color="secondary"
+>
+  <p class="hidden md:block">{$t('album_from_folders')}</p>
 </Button>
 
 <!-- Sort Albums -->

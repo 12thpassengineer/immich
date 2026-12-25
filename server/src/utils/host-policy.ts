@@ -71,7 +71,7 @@ export const getHostStorage = async ({ user, storage }: HostStorageRepos) => {
   }
 
   const [uploaded, disk] = await Promise.all([user.getTotalUsage(), storage.checkDiskUsage(mediaLocation)]);
-  const used = Number(uploaded) + policy.otherUsageInBytes;
+  const used = uploaded + policy.otherUsageInBytes;
   const spare = Math.max(0, disk.available - policy.reservedInBytes);
   const total = policy.storageLimitInBytes ?? used + spare;
   return { used, total, spare, available: Math.max(0, Math.min(total - used, spare)) };
