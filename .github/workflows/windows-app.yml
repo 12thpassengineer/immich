@@ -403,7 +403,7 @@ jobs:
         if: failure()
         run: |
           foreach ($folder in 'App data', 'New photos\system', 'Window data', 'Phone photos\system') {
-            Get-ChildItem "$env:RUNNER_TEMP\work\$folder\logs" -ErrorAction SilentlyContinue | ForEach-Object {
+            Get-ChildItem "$env:RUNNER_TEMP\work\$folder\logs" -File -ErrorAction SilentlyContinue | ForEach-Object {
               "===== $folder, $($_.Name)"
               Get-Content $_ | Where-Object { $_ -notmatch 'dependencies initialized|RouterExplorer|RoutesResolver|succeeded$' } | Select-Object -Last 70
             }

@@ -28,7 +28,7 @@ export const createAlbumAndRedirect = (name?: string, assetIds?: string[]) =>
   });
 
 export const createAlbumFromFolders = async () => {
-  const albums = await modalManager.show(AlbumFromFoldersModal, {});
+  const albums = (await modalManager.show(AlbumFromFoldersModal, {})) as AlbumResponseDto[] | undefined;
   if (albums?.length === 1) {
     await goto(Route.viewAlbum(albums[0]));
   }

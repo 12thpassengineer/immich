@@ -1,10 +1,13 @@
 // Everything Immich stores is in one folder the user chooses: photos, previews, database, logs and settings.
 // The user's profile on the Windows drive only keeps a pointer to that folder, so an update or a new installation
 // finds it again.
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 const SYSTEM = 'system';
 const POINTER = 'location.json';
@@ -40,8 +43,14 @@ const listFiles = async (folder) => {
   };
 };
 
+/** The database gives up its administrator rights, so this user needs access of their own, as when it was created. */
+export const allowUser = (folder) => {
+  const user = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${userInfo().username}` : userInfo().username;
+  return promisify(execFile)('icacls', [folder, '/grant', `${user}:(OI)(CI)F`, '/T', '/C', '/Q'], { windowsHide: true });
+};
+
 /** Copies a file or folder and compares every copy with its original. */
-const copyChecked = async (from, to) => {
+export const copyChecked = async (from, to) => {
   const info = await stat(from);
   const { folders, files } = info.isDirectory() ? await listFiles(from) : { folders: [], files: [from] };
   if (info.isDirectory()) {
@@ -144,6 +153,7 @@ export class Home {
       await copyChecked(path.join(this.#profile, name), path.join(unfinished, name));
     }
     await writeFile(path.join(unfinished, 'settings.json'), JSON.stringify({ ...settings, id }, undefined, 2), { flush: true });
+    await allowUser(unfinished);
     await rename(unfinished, system);
     await this.remember(folder, id);
     return folder;

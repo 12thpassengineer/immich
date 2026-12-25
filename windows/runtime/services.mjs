@@ -1,6 +1,6 @@
 // Starts the database, the job queue and Immich's server, and stops them in the opposite order.
 import { execFile, spawn } from 'node:child_process';
-import { createWriteStream, existsSync } from 'node:fs';
+import { closeSync, createWriteStream, existsSync, openSync } from 'node:fs';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
 import path from 'node:path';
@@ -265,8 +265,11 @@ export class Services {
     const log = path.join(this.#folders.logs, 'database.log');
     const args = ['--pgdata', this.#folders.database, '--log', log, '--options', options, '--wait', '--timeout', '300', 'start'];
     // The database keeps the handles it is given, so waiting for them to close would never end.
-    const starter = spawn(this.#postgres('pg_ctl'), args, { stdio: 'ignore', windowsHide: true });
-    if ((await whenExited(starter)) !== 0) {
+    const messages = openSync(path.join(this.#folders.logs, 'database-start.log'), 'w');
+    const starter = spawn(this.#postgres('pg_ctl'), args, { stdio: ['ignore', messages, messages], windowsHide: true });
+    const code = await whenExited(starter);
+    closeSync(messages);
+    if (code !== 0) {
       throw new Error(`The database did not start. The reason is in ${log}`);
     }
 
