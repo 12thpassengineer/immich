@@ -3,7 +3,7 @@ import type { FolderResponseDto } from '@immich/sdk';
 export const getChildFolders = (folders: FolderResponseDto[], parentId: string | null) =>
   folders
     .filter((folder) => folder.parentId === parentId)
-    .toSorted((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
 export const getFolderParents = (folders: FolderResponseDto[], folder: FolderResponseDto) => {
   const parents: FolderResponseDto[] = [];

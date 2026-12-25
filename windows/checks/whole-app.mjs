@@ -138,7 +138,7 @@ assert.equal(exifInfo.description, 'Changed in Immich', 'the change is kept in I
 ok('editing and deleting in Immich leaves a read-only folder untouched');
 
 // only the admin
-await api.call('POST', '/admin/users', { body: { ...member, shouldChangePassword: false } });
+const { id: memberId } = await api.call('POST', '/admin/users', { body: { ...member, shouldChangePassword: false } });
 await engine.call('signOut');
 await assert.rejects(engine.call('getFolders'), { code: 'SIGN_IN_REQUIRED' });
 await assert.rejects(engine.call('addFolder', { path: samples, readOnly: false }), { code: 'SIGN_IN_REQUIRED' });
@@ -185,6 +185,32 @@ await engine.call('setLock', { isLocked: true });
 ok('locked settings can only be seen and changed by the admin');
 await assert.rejects(engine.call('addFolder', { path: path.join(mapped, 'Trip 2024'), readOnly: true }), /already included/);
 ok('only the admin can manage photo folders');
+
+// sharing a folder without an album
+const memberApi = createApi(url);
+await memberApi.signIn(member);
+const isRefused = (call) => assert.rejects(call, ({ status }) => status === 400 || status === 403);
+const folders = await api.call('GET', '/folders');
+const shareable = folders.find(({ name }) => name === path.basename(mapped));
+assert.deepEqual([shareable.isExternal, shareable.canManage], [true, true]);
+assert.deepEqual(await memberApi.call('GET', '/folders'), []);
+await isRefused(memberApi.call('GET', `/assets/${plain.id}/thumbnail`, { raw: true }));
+await isRefused(memberApi.call('PUT', `/folders/${shareable.id}/users/${memberId}`, { body: { canDownload: true, canAdd: false, canEdit: false, canShare: false } }));
+await api.call('PUT', `/folders/${shareable.id}/users/${memberId}`, { body: { canDownload: false, canAdd: false, canEdit: false, canShare: false } });
+const [sharedFolder] = await memberApi.call('GET', '/folders');
+assert.deepEqual([sharedFolder.name, sharedFolder.path, sharedFolder.isShared], [path.basename(mapped), path.basename(mapped), true], 'the place on this PC stays private');
+assert.ok((await memberApi.call('GET', `/assets/${plain.id}/thumbnail`, { raw: true })).length > 500);
+await isRefused(memberApi.call('GET', `/assets/${plain.id}/original`, { raw: true }));
+await isRefused(memberApi.call('DELETE', '/assets', { body: { ids: [plain.id] } }));
+const countTimeline = async () => (await memberApi.call('GET', '/timeline/buckets?withPartners=true')).reduce((sum, { count }) => sum + count, 0);
+assert.equal(await countTimeline(), 0);
+await memberApi.call('PUT', `/folders/${shareable.id}/timeline`, { body: { inTimeline: true } });
+assert.equal(await countTimeline(), 1);
+await api.call('DELETE', `/folders/${shareable.id}/users/${memberId}`);
+await isRefused(memberApi.call('GET', `/assets/${plain.id}/thumbnail`, { raw: true }));
+assert.equal(await countTimeline(), 0);
+await isRefused(memberApi.call('GET', '/server/host-usage'));
+ok('a folder can be shared without an album, with only the chosen permissions');
 
 // allowed to change the folder
 await engine.call('setFolderAccess', { id: mappedFolder.id, readOnly: false });

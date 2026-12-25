@@ -120,7 +120,7 @@ const handleDelete = async (folder: FolderResponseDto) => {
 const pickFolder = (parent?: FolderResponseDto) => {
   const input = document.createElement('input');
   input.type = 'file';
-  input.webkitdirectory = true;
+  input.setAttribute('webkitdirectory', '');
   input.hidden = true;
   input.addEventListener('change', () => {
     input.remove();

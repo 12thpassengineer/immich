@@ -93,7 +93,7 @@
                   size="small"
                   disabled={!folder.permissions[name]}
                   bind:checked={
-                    () => permissions[name], (value) => void save(user, { ...permissions, [name]: value === true })
+                    () => permissions[name], (value) => void save(user, { ...permissions, [name]: value })
                   }
                 />
                 <Label for="{user.id}-{name}" size="small">{label}</Label>

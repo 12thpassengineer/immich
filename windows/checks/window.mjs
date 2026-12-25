@@ -193,6 +193,8 @@ await page.getByLabel('Password again').fill('admin-password');
 await page.getByRole('button', { name: 'Create account' }).click();
 await heading(page, 'Immich is running', 600_000);
 await page.getByRole('heading', { name: 'Connect a phone' }).waitFor();
+await page.getByRole('heading', { name: 'Resource usage' }).waitFor();
+assert.match(await page.locator('.usage').innerText(), /Processor\s+\d+%[\s\S]*Memory\s+\d+%, [\d.]+ (GB|MB)/);
 await checkLayout(page, 'Home');
 ok('setup finishes with Immich running');
 

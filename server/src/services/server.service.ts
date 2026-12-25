@@ -73,10 +73,14 @@ export class ServerService extends BaseService {
 
   private getProgress(): HostProgress[] {
     const names = Object.keys(PROGRESS_QUEUES) as HostProgress['name'][];
-    return names.flatMap((name) => {
+    const all: HostProgress[] = [];
+    for (const name of names) {
       const progress = this.progressTracker.get(name);
-      return progress ? [{ name, ...progress }] : [];
-    });
+      if (progress) {
+        all.push({ name, ...progress });
+      }
+    }
+    return all;
   }
 
   @OnEvent({ name: 'AppBootstrap' })
