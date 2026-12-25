@@ -34,6 +34,10 @@ foreach ($percent in 30, 60) {
   $job.SetLimits($percent, 4GB)
   Assert-Near 'the processor' ((Measure-Share $busy) / $threads) ($percent / 100)
 }
+$start = $job.GetProcessorTime()
+Start-Sleep 5
+Assert-Near 'the usage shown for the processor' (($job.GetProcessorTime() - $start).TotalSeconds / 5 / $threads) 0.6
+if ($job.GetMemory() -lt 5MB * $threads) { throw "FAILED: the memory shown is only $($job.GetMemory()) bytes" }
 $job.Dispose()
 Start-Sleep 1
 if ($busy | Where-Object { -not $_.HasExited }) { throw 'FAILED: programs are left after closing' }
@@ -49,5 +53,14 @@ Assert-Near 'converting videos' (Measure-Share $converter) 0.5
 Assert-Near 'everything else' (Measure-Share $other) 1
 $limit.Set(100)
 Assert-Near 'converting videos' (Measure-Share $converter) 1
+Stop-Process $converter -Force
+$limit.Set(50)
+$self = Get-Process -Id $PID
+$start = $self.TotalProcessorTime
+Start-Sleep 10
+$self.Refresh()
+$cost = ($self.TotalProcessorTime - $start).TotalSeconds / 10 / $threads
+if ($cost -gt 0.01) { throw ('FAILED: watching costs {0:p1} of the processor' -f $cost) }
+'ok   watching costs {0:p2} of the processor' -f $cost
 $limit.Dispose()
 $job.Dispose()

@@ -11,7 +11,9 @@ import {
   ServerMediaTypesResponseDto,
   ServerPingResponse,
   ServerStatsResponseDto,
+  HostUsageResponseDto,
   ServerStorageResponseDto,
+  parseHostUsage,
   UsageByUserDto,
 } from 'src/dtos/server.dto.js';
 import { StorageFolder, SystemMetadataKey } from 'src/enum.js';
@@ -84,6 +86,12 @@ export class ServerService extends BaseService {
     serverInfo.diskUseRaw = used;
     serverInfo.diskUsagePercentage = Number(usagePercentage);
     return serverInfo;
+  }
+
+  async getHostUsage(): Promise<HostUsageResponseDto> {
+    const { usageUrl } = this.configRepository.getEnv().storage;
+    const usage = usageUrl ? parseHostUsage(await this.serverInfoRepository.getHostUsage(usageUrl)) : undefined;
+    return { usage: usage ?? null };
   }
 
   ping(): ServerPingResponse {

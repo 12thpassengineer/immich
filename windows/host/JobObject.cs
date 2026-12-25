@@ -11,7 +11,9 @@ namespace ImmichForWindows;
 /// </summary>
 internal sealed class JobObject : IDisposable
 {
+    private const int BasicAccountingInformation = 1;
     private const int BasicProcessIdList = 3;
+    private const int MemoryUsageInformation = 28;
     private const int ExtendedLimitInformation = 9;
     private const int CpuRateControlInformation = 15;
     private const uint CpuRateEnable = 0x1;
@@ -63,6 +65,22 @@ internal sealed class JobObject : IDisposable
             }
         }
         Apply(limits);
+    }
+
+    /// <summary>Processor time used so far, also by programs that have ended.</summary>
+    public TimeSpan GetProcessorTime()
+    {
+        var times = new Accounting();
+        QueryInformationJobObject(_handle, BasicAccountingInformation, ref times, Marshal.SizeOf(times), IntPtr.Zero);
+        return TimeSpan.FromTicks(times.TotalUserTime + times.TotalKernelTime);
+    }
+
+    /// <summary>The memory that counts toward the limit.</summary>
+    public long GetMemory()
+    {
+        var usage = new MemoryUsage();
+        QueryInformationJobObject(_handle, MemoryUsageInformation, ref usage, Marshal.SizeOf(usage), IntPtr.Zero);
+        return (long)usage.Current;
     }
 
     /// <summary>Every program in here now.</summary>
@@ -152,6 +170,32 @@ internal sealed class JobObject : IDisposable
         public UIntPtr PeakProcessMemoryUsed;
         public UIntPtr PeakJobMemoryUsed;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Accounting
+    {
+        public long TotalUserTime;
+        public long TotalKernelTime;
+        public long PeriodUserTime;
+        public long PeriodKernelTime;
+        public uint PageFaults;
+        public uint Processes;
+        public uint ActiveProcesses;
+        public uint TerminatedProcesses;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryUsage
+    {
+        public ulong Current;
+        public ulong Peak;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(IntPtr job, int kind, ref Accounting information, int size, IntPtr returned);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(IntPtr job, int kind, ref MemoryUsage information, int size, IntPtr returned);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct CpuRate

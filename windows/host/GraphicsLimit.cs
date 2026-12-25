@@ -16,6 +16,7 @@ internal sealed class GraphicsLimit : IDisposable
     private readonly JobObject _job;
     private readonly ManualResetEvent _closing = new(false);
     private readonly Thread _thread;
+    private readonly HashSet<int> _others = new();
     private volatile int _percent = 100;
 
     public GraphicsLimit(JobObject job)
@@ -52,10 +53,14 @@ internal sealed class GraphicsLimit : IDisposable
         }
     }
 
+    /// <summary>Asks each program for its name only once, as Windows takes long to answer.</summary>
     private List<Process> FindPrograms()
     {
+        var ids = new HashSet<int>(_job.GetProcessIds());
+        _others.IntersectWith(ids);
+        ids.ExceptWith(_others);
         var found = new List<Process>();
-        foreach (var id in _job.GetProcessIds())
+        foreach (var id in ids)
         {
             try
             {
@@ -67,6 +72,7 @@ internal sealed class GraphicsLimit : IDisposable
                 }
                 else
                 {
+                    _others.Add(id);
                     process.Dispose();
                 }
             }
@@ -77,7 +83,6 @@ internal sealed class GraphicsLimit : IDisposable
         }
         return found;
     }
-
     private static void ForEach(List<Process> programs, Func<IntPtr, int> action)
     {
         foreach (var program in programs)

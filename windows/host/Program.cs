@@ -60,6 +60,7 @@ internal sealed class ImmichApp : ApplicationContext
     private readonly Preferences _preferences;
     private readonly JobObject _job = new();
     private readonly GraphicsLimit _graphicsLimit;
+    private readonly ResourceMonitor _monitor;
     private readonly NotifyIcon _tray;
     private readonly Engine _engine;
     private Task<object>? _hardware;
@@ -88,6 +89,7 @@ internal sealed class ImmichApp : ApplicationContext
         _engine = new Engine(appFolder, dataFolder, _systemFolder, _job, AnswerEngine);
         _engine.EventReceived += (name, data) => _ui.Post(_ => OnEngineEvent(name, data), null);
         _engine.Exited.ContinueWith(_ => _ui.Post(_ => OnEngineExited(), null));
+        _monitor = new ResourceMonitor(_job, Hardware.GetTotalMemory(), usage => _ = _engine.Call("reportUsage", usage));
         _ = Launch();
 
         if (!startsInBackground || !_preferences.KeepInTray)
@@ -398,6 +400,7 @@ internal sealed class ImmichApp : ApplicationContext
         SystemEvents.SessionEnding -= OnSessionEnding;
         _tray.Visible = false;
         _tray.Dispose();
+        _monitor.Dispose();
         _graphicsLimit.Dispose();
         _job.Dispose();
         ExitThread();

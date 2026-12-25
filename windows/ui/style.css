@@ -681,3 +681,74 @@ dialog p {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 32px;
+  align-items: start;
+}
+
+.home-main {
+  display: grid;
+  gap: 20px;
+}
+
+.home:not(:has(.usage:not([hidden]))) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.usage {
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--field);
+}
+
+.usage[hidden],
+.usage li[hidden],
+.usage-limit[hidden] {
+  display: none;
+}
+
+.usage ul {
+  display: grid;
+  gap: 14px;
+  margin: 12px 0;
+  list-style: none;
+}
+
+.usage-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.usage-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.usage-filled {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--petal-blue);
+}
+
+.usage-limit {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--ink);
+}
+
+@media (width < 940px) {
+  .home,
+  .home:not(:has(.usage:not([hidden]))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

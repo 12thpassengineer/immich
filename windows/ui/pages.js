@@ -3,7 +3,7 @@ import { call, on } from './bridge.js';
 import { backgroundChoices, performanceChoices } from './choices.js';
 import { askFirst } from './dialogs.js';
 import { createUnlockForm, createVaultSettings } from './vault.js';
-import { actionButton, checkbox, createDriveMap, createLimitControl, createReport, describePhotos, h } from './parts.js';
+import { actionButton, checkbox, createDriveMap, createLimitControl, createReport, describePhotos, h, size } from './parts.js';
 
 const UPDATE_EVERY_MS = 3000;
 const STOP_UPDATING_AFTER_MS = 60_000;
@@ -81,6 +81,46 @@ const createPhoneHelp = async (report) => {
   return help;
 };
 
+const bar = (label) => {
+  const value = h('span', { class: 'amount' });
+  const filled = h('span', { class: 'usage-filled' });
+  const limit = h('span', { class: 'usage-limit' });
+  const element = h('li', {}, h('div', { class: 'usage-head' }, h('span', {}, label), value), h('div', { class: 'usage-bar', 'aria-hidden': 'true' }, filled, limit));
+  const show = (percent, limitPercent, text) => {
+    value.textContent = text;
+    filled.style.width = `${percent}%`;
+    limit.style.left = `${limitPercent}%`;
+    limit.hidden = limitPercent >= 100;
+  };
+  return { element, show };
+};
+
+/** What Immich uses of this PC, updated every two seconds. The line in each bar is the limit. */
+const createUsage = (signal) => {
+  const cpu = bar('Processor');
+  const memory = bar('Memory');
+  const graphics = bar('Graphics card');
+  const element = h(
+    'aside',
+    { class: 'usage', 'aria-label': 'Resource usage' },
+    h('h2', {}, 'Resource usage'),
+    h('ul', {}, cpu.element, memory.element, graphics.element),
+    h('p', { class: 'note' }, 'What Immich uses of this PC. The line marks your limit.'),
+  );
+  element.hidden = true;
+  on('usage', (usage) => {
+    if (!usage) {
+      return;
+    }
+    element.hidden = false;
+    cpu.show(usage.cpuPercent, usage.cpuLimitPercent, `${Math.round(usage.cpuPercent)}%`);
+    memory.show(usage.memoryPercent, usage.memoryLimitPercent, `${Math.round(usage.memoryPercent)}%, ${size(usage.memoryBytes)}`);
+    graphics.element.hidden = usage.graphicsLimitPercent === null;
+    graphics.show(usage.graphicsPercent, usage.graphicsLimitPercent ?? 100, `${Math.round(usage.graphicsPercent)}%`);
+  }, signal);
+  return element;
+};
+
 const homePage = ({ store, signal }) => {
   const title = h('h1');
   const text = h('p', { class: 'intro', role: 'status' });
@@ -126,7 +166,7 @@ const homePage = ({ store, signal }) => {
   };
   on('state', show, signal);
   show(store.status.state);
-  return [title, text, actions, element, details];
+  return [h('div', { class: 'home' }, h('div', { class: 'home-main' }, title, text, actions, element, details), createUsage(signal))];
 };
 
 const createSignIn = (onSignedIn) => {

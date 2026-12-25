@@ -118,6 +118,7 @@ export interface EnvData {
     ignoreMountCheckErrors: boolean;
     mediaLocation?: string;
     policyFile?: string;
+    usageUrl?: string;
   };
 
   workers: ImmichWorker[];
@@ -389,6 +390,7 @@ const getEnv = (): EnvData => {
       ignoreMountCheckErrors: !!dto.IMMICH_IGNORE_MOUNT_CHECK_ERRORS,
       mediaLocation: dto.IMMICH_MEDIA_LOCATION,
       policyFile: dto.IMMICH_HOST_POLICY_FILE,
+      usageUrl: dto.IMMICH_HOST_USAGE_URL,
     },
 
     telemetry: {

@@ -5,6 +5,7 @@ import {
   getServerFeatures,
   getServerStatistics,
   getServerVersion,
+  getHostUsage,
   getStorage,
   getSupportedMediaTypes,
   getVersionHistory,
@@ -28,6 +29,13 @@ export const getStorageQuery = () =>
   queryOptions({
     queryKey: QueryKeys.serverStorage(),
     queryFn: ({ signal }) => getStorage({ signal }),
+  });
+
+export const getHostUsageQuery = () =>
+  queryOptions({
+    queryKey: QueryKeys.serverHostUsage(),
+    queryFn: ({ signal }) => getHostUsage({ signal }),
+    select: ({ usage }) => usage,
   });
 
 export const getServerConfigQuery = () =>

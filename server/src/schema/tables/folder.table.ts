@@ -22,7 +22,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
   unique: true,
   where: '"libraryId" IS NOT NULL',
 })
-@Index({ name: 'folder_ancestors_idx', using: 'gin', columns: ['ancestors'] })
+@Index({ name: 'folder_ancestors_idx', using: 'gin', expression: 'ancestors' })
 export class FolderTable {
   @PrimaryGeneratedColumn()
   id!: Generated<string>;

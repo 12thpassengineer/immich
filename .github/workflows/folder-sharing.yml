@@ -2,7 +2,7 @@ name: Folder sharing
 on:
   push:
     branches: [feature/folder-sharing]
-    paths: ['server/**', '.github/workflows/folder-sharing.yml']
+    paths: ['server/**', 'web/**', 'i18n/**', 'windows/**', '.github/workflows/folder-sharing.yml']
 concurrency:
   group: folder-sharing-${{ github.ref }}
   cancel-in-progress: true
@@ -86,3 +86,43 @@ jobs:
           wait $medium || failed="$failed database-tests"
           mise run //server:test --run || failed="$failed tests"
           if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
+  website:
+    name: Website
+    needs: server
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: false
+      - uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
+        with:
+          github_token: ${{ github.token }}
+      - name: Test
+        shell: bash
+        run: |
+          mise run //:sdk:install
+          mise run //:sdk:build
+          mise run //web:install
+          mise run //web:playwright-install
+          failed=''
+          mise run //web:check || failed="$failed types"
+          mise run //web:lint || failed="$failed lint"
+          mise run //web:test --run || failed="$failed tests"
+          mise run //web:format || { failed="$failed format"; mise run //web:format-fix || true; git diff -- web; }
+          if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
+  window:
+    name: Immich.exe
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet build windows/host -c Release
+          windows\checks\limits.ps1

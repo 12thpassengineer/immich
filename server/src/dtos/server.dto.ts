@@ -84,6 +84,29 @@ export class ServerApkLinksDto extends createZodDto({
   x86_64: z.string().describe('APK download link for x86_64 architecture'),
 }) {}
 
+const HostUsageSchema = z
+  .object({
+    cpuPercent: z.number().meta({ format: 'double' }).describe('Share of the processor in use by Immich'),
+    cpuLimitPercent: z.number().meta({ format: 'double' }).describe('Share of the processor Immich may use'),
+    memoryPercent: z.number().meta({ format: 'double' }).describe('Share of the memory in use by Immich'),
+    memoryLimitPercent: z.number().meta({ format: 'double' }).describe('Share of the memory Immich may use'),
+    memoryBytes: z.int().describe('Memory in use by Immich, in bytes'),
+    graphicsPercent: z.number().meta({ format: 'double' }).describe('Share of the graphics card in use by Immich'),
+    graphicsLimitPercent: z
+      .number()
+      .meta({ format: 'double' })
+      .nullable()
+      .describe('Share of the graphics card Immich may use, or null without a graphics card'),
+  })
+  .meta({ id: 'HostUsageDto' });
+
+export type HostUsage = z.infer<typeof HostUsageSchema>;
+export const parseHostUsage = (value: unknown): HostUsage | undefined => HostUsageSchema.safeParse(value).data;
+
+export class HostUsageResponseDto extends createZodDto({
+  usage: HostUsageSchema.nullable().describe('Current usage, or null if it is not measured on this server'),
+}) {}
+
 export class ServerStorageResponseDto extends createZodDto({
   diskSize: z.string().describe('Total disk size (human-readable format)'),
   diskUse: z.string().describe('Used disk space (human-readable format)'),

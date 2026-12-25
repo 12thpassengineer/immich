@@ -191,3 +191,4 @@ window.previewHost = {
 };
 window.emitFromHost = emit;
 setTimeout(() => emit('assessed', assessment), 900);
+setInterval(() => emit('usage', { cpuPercent: 31, memoryPercent: 18.4, memoryBytes: 5.8 * GIB, graphicsPercent: 62, cpuLimitPercent: 50, memoryLimitPercent: 50, graphicsLimitPercent: 80 }), 1000);

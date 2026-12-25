@@ -55,6 +55,15 @@ export class ServerInfoRepository {
     this.logger.setContext(ServerInfoRepository.name);
   }
 
+  async getHostUsage(url: string): Promise<unknown> {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      return response.ok ? await response.json() : undefined;
+    } catch {
+      return;
+    }
+  }
+
   async getLatestRelease(channel: ReleaseChannel): Promise<VersionResponse> {
     try {
       const { versionCheck } = this.configRepository.getEnv();

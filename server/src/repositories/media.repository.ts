@@ -366,6 +366,7 @@ export class MediaRepository {
   async getVideoFrame(input: string, options: TranscodeCommand): Promise<Buffer> {
     const chunks: Buffer[] = [];
     const output = new Writable({
+      emitClose: false,
       write(chunk: Buffer, _encoding, callback) {
         chunks.push(chunk);
         callback();

@@ -35,6 +35,7 @@ export const createHandlers = (data: MockData): Handlers => {
     sendTestAppriseAdmin: () => ({ status: 204 }),
     getServerFeatures: () => ({ json: data.serverFeatures }),
     getAboutInfo: () => ({ json: data.aboutInfo }),
+    getHostUsage: () => ({ json: { usage: null } }),
     getStorage: () => ({ json: data.storage }),
     getVersionHistory: () => ({ json: data.versionHistory }),
     getSupportedMediaTypes: () => ({ json: data.mediaTypes }),

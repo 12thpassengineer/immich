@@ -10,6 +10,7 @@ import {
   ServerMediaTypesResponseDto,
   ServerPingResponse,
   ServerStatsResponseDto,
+  HostUsageResponseDto,
   ServerStorageResponseDto,
   ServerVersionHistoryResponseDto,
   ServerVersionResponseDto,
@@ -124,6 +125,17 @@ export class ServerController {
   })
   getServerConfig(): Promise<ServerConfigDto> {
     return this.service.getSystemConfig();
+  }
+
+  @Get('host-usage')
+  @Authenticated({ permission: Permission.ServerStatistics, admin: true })
+  @Endpoint({
+    summary: 'Get resource usage',
+    description: 'Retrieve how much of the computer Immich uses now. Only measured by Immich for Windows.',
+    history: new HistoryBuilder().added('v4.0.1').alpha('v4.0.1'),
+  })
+  getHostUsage(): Promise<HostUsageResponseDto> {
+    return this.service.getHostUsage();
   }
 
   @Get('statistics')

@@ -1,8 +1,9 @@
 // The part of the app without a window. Immich.exe starts it and talks to it through its input and output.
 // Usage: node engine.mjs --data <folder for the database, settings and logs>
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
@@ -121,6 +122,24 @@ const openVault = async () => {
   services.use(getSystemFolder(getContent()));
   return true;
 };
+
+let usage;
+/** What Immich uses now, beside what it may use. */
+const describeUsage = () => {
+  if (!usage) {
+    return;
+  }
+  const { cpuPercent, memoryPercent, graphicsPercent, graphics: chosen } = settings.values.resources;
+  return { ...usage, cpuLimitPercent: cpuPercent, memoryLimitPercent: memoryPercent, graphicsLimitPercent: chosen ? graphicsPercent : null };
+};
+
+// Immich's server asks here for the numbers it shows to the admin. Only programs that know the secret get an answer.
+const usageSecret = randomBytes(24).toString('hex');
+const usageServer = createServer((request, response) => {
+  const isAllowed = request.url === `/${usageSecret}` && usage;
+  response.writeHead(isAllowed ? 200 : 404, { 'content-type': 'application/json' }).end(isAllowed ? JSON.stringify(describeUsage()) : '{}');
+});
+usageServer.listen(0, '127.0.0.1').unref();
 
 const readMediaTypes = async () => JSON.parse(await readFile(path.join(import.meta.dirname, 'media-types.json'), 'utf8'));
 
@@ -281,6 +300,7 @@ const start = async () => {
       ...env,
       ...getGraphicsEnv(chosen, graphics),
       IMMICH_CONFIG_MACHINE_LEARNING_ENABLED: 'false',
+      IMMICH_HOST_USAGE_URL: `http://127.0.0.1:${usageServer.address().port}/${usageSecret}`,
     },
   });
   clearTimeout(nightlyTimer);
@@ -542,6 +562,11 @@ const methods = {
     return client.signInToSettings();
   },
   signOut: () => client.signOut(),
+
+  reportUsage: (measured) => {
+    usage = measured;
+    channel.emit('usage', describeUsage());
+  },
 
   /** Asked by Immich.exe before it does something itself that the lock covers. */
   requireAccess: () => {},

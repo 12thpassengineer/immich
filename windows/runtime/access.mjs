@@ -8,7 +8,7 @@ const KEY_BYTES = 32;
 const COST = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 ** 2 };
 
 // What anyone may do while the settings are locked. Everything else needs the admin.
-const OPEN_TO_ALL = new Set(['launch', 'load', 'start', 'stop', 'createAdmin', 'signIn', 'signOut', 'unlockVault', 'getAddresses', 'quit']);
+const OPEN_TO_ALL = new Set(['launch', 'load', 'start', 'stop', 'createAdmin', 'signIn', 'signOut', 'unlockVault', 'getAddresses', 'reportUsage', 'quit']);
 
 export const HIDDEN_REASON = 'Sign in as the admin to see the reason.';
 

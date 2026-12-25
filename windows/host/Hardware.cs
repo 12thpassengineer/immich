@@ -92,6 +92,12 @@ internal static class Hardware
         }
     }
 
+    public static long GetTotalMemory()
+    {
+        var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref status) ? (long)status.TotalPhysical : throw new Win32Exception();
+    }
+
     private static object DescribeMemory()
     {
         var status = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) };

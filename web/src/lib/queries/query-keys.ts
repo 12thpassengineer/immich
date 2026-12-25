@@ -155,6 +155,7 @@ export const QueryKeys = {
   serverLicense: () => [...QueryKeys.server(), 'license'],
   serverMediaTypes: () => [...QueryKeys.server(), 'media-types'],
   serverStatistics: () => [...QueryKeys.server(), 'statistics'],
+  serverHostUsage: () => [...QueryKeys.server(), 'host-usage'],
   serverStorage: () => [...QueryKeys.server(), 'storage'],
   serverVersion: () => [...QueryKeys.server(), 'version'],
   serverVersionHistory: () => [...QueryKeys.server(), 'version-history'],
