@@ -75,6 +75,7 @@ internal sealed class Engine
         var id = $"app-{Interlocked.Increment(ref _lastId)}";
         var reply = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _waiting[id] = reply;
+        Log.Trace($"engine is asked {method} as {id}");
         Send(new Dictionary<string, object?> { ["id"] = id, ["method"] = method, ["params"] = parameters });
         return reply.Task;
     }
@@ -101,7 +102,9 @@ internal sealed class Engine
         using var reader = new StreamReader(_process.StandardOutput.BaseStream, new UTF8Encoding(false));
         while (reader.ReadLine() is { } line)
         {
-            Handle(Json.Read(line));
+            var message = Json.Read(line);
+            Log.Trace($"engine says {message.Get("event") ?? message.Get("method") ?? message.Get("id")}");
+            Handle(message);
         }
         foreach (var reply in _waiting.Values)
         {

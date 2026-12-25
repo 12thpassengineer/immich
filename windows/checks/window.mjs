@@ -28,6 +28,7 @@ const open = (...options) =>
       ...process.env,
       IMMICH_APP_DATA: path.join(work, 'Window data'),
       IMMICH_WEBVIEW2_ARGUMENTS: '--remote-debugging-port=9333',
+      IMMICH_TRACE: '1',
     },
   });
 

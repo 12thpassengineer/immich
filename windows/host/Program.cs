@@ -33,19 +33,15 @@ internal static class Program
             return;
         }
 
-        AppDomain.CurrentDomain.UnhandledException += (_, failure) => SaveFailure(dataFolder, failure.ExceptionObject);
+        Log.Open(dataFolder);
+        AppDomain.CurrentDomain.UnhandledException += (_, failure) => Log.Write(failure.ExceptionObject);
+        TaskScheduler.UnobservedTaskException += (_, failure) => Log.Write(failure.Exception);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Application.Run(new ImmichApp(AppDomain.CurrentDomain.BaseDirectory, dataFolder, args.Contains("--background"), showRequest));
     }
 
-    private static void SaveFailure(string dataFolder, object failure)
-    {
-        var folder = Path.Combine(dataFolder, "logs");
-        Directory.CreateDirectory(folder);
-        File.AppendAllText(Path.Combine(folder, "window.log"), $"{DateTime.Now:s} {failure}{Environment.NewLine}");
-    }
 
     [DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int process);
@@ -107,7 +103,7 @@ internal sealed class ImmichApp : ApplicationContext
         catch (Exception error)
         {
             // Immich can still start without knowing the hardware; it then uses no graphics card.
-            Trace.WriteLine(error);
+            Log.Write(error);
         }
         try
         {
@@ -115,6 +111,7 @@ internal sealed class ImmichApp : ApplicationContext
         }
         catch (Exception error)
         {
+            Log.Write(error);
             Notify("Immich could not start", error.Message);
         }
     }
@@ -253,16 +250,24 @@ internal sealed class ImmichApp : ApplicationContext
     private async Task AnswerPage(Dictionary<string, object?> message)
     {
         var id = message.Get("id");
+        object reply;
         try
         {
             var parameters = message.Get("params") as Dictionary<string, object?> ?? new();
+            Log.Trace($"page asks {message.Text("method")}");
             var result = await Answer(message.Text("method"), parameters);
-            _window?.Send(new { id, result });
+            reply = new { id, result };
         }
         catch (Exception error)
         {
-            _window?.Send(new { id, error = error.Message, code = (error as RequestFailed)?.Code });
+            if (error is not RequestFailed)
+            {
+                Log.Write(error);
+            }
+            reply = new { id, error = error.Message, code = (error as RequestFailed)?.Code };
         }
+        Log.Trace($"page gets its answer to {message.Text("method")}");
+        _window?.Send(reply);
     }
 
     private async Task<object?> Answer(string method, Dictionary<string, object?> parameters)

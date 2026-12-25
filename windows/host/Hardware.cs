@@ -19,7 +19,7 @@ internal static class Hardware
         processor = DescribeProcessor(),
         memory = DescribeMemory(),
         drives = DescribeDrives(),
-        graphics = GraphicsCards.Find(),
+        graphics = Log.Try(GraphicsCards.Find, []),
         hasBattery = (SystemInformation.PowerStatus.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0,
         userFolder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
     };
@@ -30,7 +30,7 @@ internal static class Hardware
         var build = int.TryParse(key?.GetValue("CurrentBuildNumber") as string, out var number) ? number : 0;
         // Windows 11 still calls itself Windows 10 here.
         var product = key?.GetValue("ProductName") as string ?? "Windows";
-        IsWow64Process2(GetCurrentProcess(), out _, out var machine);
+        var machine = Log.Try(GetMachine, (ushort)0);
         return new
         {
             name = build >= 22000 ? product.Replace("Windows 10", "Windows 11") : product,
@@ -40,12 +40,18 @@ internal static class Hardware
         };
     }
 
+    private static ushort GetMachine()
+    {
+        IsWow64Process2(GetCurrentProcess(), out _, out var machine);
+        return machine;
+    }
+
     private static object DescribeProcessor()
     {
         using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
         var name = (key?.GetValue("ProcessorNameString") as string ?? "Processor").Replace("(R)", "").Replace("(TM)", "").Trim();
         var threads = GetActiveProcessorCount(0xFFFF);
-        return new { name, cores = CountCores() ?? threads, threads, hasSse42 = HasSse42() };
+        return new { name, cores = Log.Try(CountCores, null) ?? threads, threads, hasSse42 = HasSse42() };
     }
 
     private static bool HasSse42()
@@ -114,7 +120,7 @@ internal static class Hardware
                     isRemovable = drive.DriveType == DriveType.Removable,
                     totalBytes = drive.TotalSize,
                     freeBytes = drive.AvailableFreeSpace,
-                    isSolidState = IsSolidState(drive.Name),
+                    isSolidState = Log.Try(() => IsSolidState(drive.Name), null),
                     isSystem = string.Equals(drive.Name, systemRoot, StringComparison.OrdinalIgnoreCase),
                 });
             }

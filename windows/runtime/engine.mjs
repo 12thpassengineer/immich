@@ -27,6 +27,7 @@ const analyses = new Map();
 let graphics = [];
 let computer;
 let assessment;
+let isAssessmentFailed = false;
 let nightlyTimer;
 
 const services = new Services({ app, data, onState: (state) => channel.emit('state', state) });
@@ -161,6 +162,9 @@ const methods = {
   launch: async ({ hardware }) => {
     if (hardware) {
       await assessHardware({ hardware }).catch((error) => console.error(error));
+    } else {
+      isAssessmentFailed = true;
+      channel.emit('assessmentFailed', {});
     }
     if (settings.values.setupComplete) {
       await start();
@@ -180,6 +184,7 @@ const methods = {
       hasAdmin: services.isReady ? await client.hasAdmin().catch(() => {}) : undefined,
       admin: client.admin,
       assessment,
+      isAssessmentFailed,
     };
   },
 

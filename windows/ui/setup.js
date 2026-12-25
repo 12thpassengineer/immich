@@ -45,20 +45,28 @@ const computerStep = ({ store, choices, setNext, signal }) => {
   const { element, report } = createReport();
   setNext({ disabled: true });
 
+  const again = actionButton({ label: 'Check again', busy: 'Checking', report }, async () => {
+    await call('assess', { hardware: await call('getHardware', { again: true }) });
+  });
   const show = (assessment) => {
     const verdict = VERDICTS[assessment.verdict];
     title.textContent = verdict.title;
     intro.textContent = verdict.intro;
     choices.resources ??= getSuggestedResources(assessment);
-    const again = actionButton({ label: 'Check again', busy: 'Checking', report }, async () => {
-      await call('assess', { hardware: await call('getHardware', { again: true }) });
-    });
     result.replaceChildren(createRequirements(assessment.rows), h('div', { class: 'actions' }, again));
     setNext({ disabled: assessment.verdict === 'blocked' });
   };
+  const showFailure = () => {
+    title.textContent = "Immich couldn't check this PC";
+    intro.textContent = 'Windows did not answer. Try again, or restart this PC first.';
+    result.replaceChildren(h('div', { class: 'actions' }, again));
+  };
   on('assessed', show, signal);
+  on('assessmentFailed', showFailure, signal);
   if (store.assessment) {
     show(store.assessment);
+  } else if (store.status.isAssessmentFailed) {
+    showFailure();
   }
   return [title, intro, result, element];
 };
