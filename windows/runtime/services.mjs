@@ -91,6 +91,10 @@ export class Services {
     this.#setState('starting', detail);
   }
 
+  waitForVault() {
+    this.#setState('vaultLocked');
+  }
+
   fail(reason) {
     this.#setState('failed', reason);
   }

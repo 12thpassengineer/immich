@@ -2,6 +2,7 @@
 import { call, on } from './bridge.js';
 import { backgroundChoices, performanceChoices } from './choices.js';
 import { askFirst } from './dialogs.js';
+import { createUnlockForm, createVaultSettings } from './vault.js';
 import { actionButton, checkbox, createDriveMap, createLimitControl, createReport, describePhotos, h } from './parts.js';
 
 const UPDATE_EVERY_MS = 3000;
@@ -20,6 +21,7 @@ const PHASES = {
   stopping: { title: 'Immich is stopping' },
   stopped: { title: 'Immich is stopped', text: "Phones and browsers can't connect until you start it." },
   failed: { title: 'Immich has a problem' },
+  vaultLocked: { title: 'The vault is locked', text: 'Open it to start Immich. Phones and browsers can connect after that.' },
 };
 
 const createPhoneHelp = async (report) => {
@@ -117,7 +119,7 @@ const homePage = ({ store, signal }) => {
       failed: () => [start(), ...(store.status.isFolderMissing ? [findFolder()] : [])],
     };
     actions.replaceChildren(...(buttons[phase]?.() ?? []));
-    details.replaceChildren();
+    details.replaceChildren(phase === 'vaultLocked' ? createUnlockForm() : '');
     if (phase === 'ready') {
       showDetails().catch((error) => report(error.message));
     }
@@ -187,10 +189,16 @@ const securityPage = ({ store }) => {
           }
         },
       ),
-      h('p', { class: 'notice' }, 'The lock covers this window. Someone using your Windows account can still open the photo files in File Explorer.'),
+      h('p', { class: 'notice' }, 'The lock covers this window. Someone using your Windows account can still open the photo files in File Explorer, unless your library is encrypted.'),
     );
   show();
-  return [h('h1', {}, 'Security'), h('p', { class: 'intro' }, 'Choose who can open the settings on this PC.'), content, element];
+  return [
+    h('h1', {}, 'Security'),
+    h('p', { class: 'intro' }, 'Choose who can open the settings, and whether your library is encrypted.'),
+    content,
+    element,
+    createVaultSettings({ store }),
+  ];
 };
 
 const foldersPage = ({ signal }) => {

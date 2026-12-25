@@ -158,6 +158,14 @@ assert.match(await getLimit().getAttribute('aria-valuetext'), /^3 GB, /);
 await checkLayout(page, 'New photos');
 await page.getByRole('button', { name: 'Continue' }).click();
 
+assert.equal(await page.getByRole('checkbox', { name: 'Encrypt with a vault' }).isChecked(), false, 'off unless chosen');
+await page.getByRole('checkbox', { name: 'Encrypt with a vault' }).check();
+await page.getByRole('button', { name: 'Continue' }).click();
+await page.getByText('The vault password needs at least 8 characters.').waitFor();
+await checkLayout(page, 'Encryption');
+await page.getByRole('checkbox', { name: 'Encrypt with a vault' }).uncheck();
+await page.getByRole('button', { name: 'Continue' }).click();
+
 await page.getByRole('slider', { name: 'Processor' }).fill('40');
 await page.getByRole('slider', { name: 'Memory' }).fill('45');
 await checkLayout(page, 'Performance');

@@ -360,6 +360,44 @@ jobs:
           path: libvips.zip
           retention-days: 2
 
+  vault:
+    name: Use the encrypted vault
+    needs: [server, scanner, database, queue, official-data, window, image-library]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Assemble
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $parts = "$env:RUNNER_TEMP\parts"
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --pattern 'part-*' --dir $parts
+          gh release download "v$env:FFMPEG_VERSION" --repo jellyfin/jellyfin-ffmpeg --pattern '*_portable_win64-clang-gpl.zip' --output "$parts\ffmpeg.zip"
+          windows\assemble.ps1 -Parts $parts -App "$env:RUNNER_TEMP\Immich"
+      - name: Use the vault
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $app = "$env:RUNNER_TEMP\Immich"
+          $samples = New-Item -ItemType Directory "$env:RUNNER_TEMP\samples"
+          Copy-Item design\immich-logo.png "$samples\source.png"
+          Add-Type -AssemblyName System.Drawing
+          $image = [System.Drawing.Bitmap]::new("$samples\source.png")
+          $image.Save("$samples\plain.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          $driver = Start-Process msiexec -ArgumentList '/i', "`"$app\vault\Dokan_x64.msi`"", '/quiet', '/norestart' -Wait -PassThru
+          if ($driver.ExitCode -ne 0) { throw "the driver installer ended with $($driver.ExitCode)" }
+          node windows/checks/vault-app.mjs $app "$env:RUNNER_TEMP\work" $samples
+      - name: Show logs
+        if: failure()
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\work", 'V:\Immich' -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object {
+            "===== $($_.FullName)"
+            Get-Content $_ | Where-Object { $_ -notmatch 'dependencies initialized|RouterExplorer|RoutesResolver|succeeded$' } | Select-Object -Last 45
+          }
   app:
     name: Assemble and use the app
     needs: [server, scanner, database, queue, official-data, window, image-library]

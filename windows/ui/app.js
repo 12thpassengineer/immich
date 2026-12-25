@@ -81,7 +81,7 @@ on('closeAsked', async () => {
   if (isQuitting || document.querySelector('dialog')) {
     return;
   }
-  if (!store.status || store.status.state.phase === 'stopped') {
+  if (!store.status || ['stopped', 'vaultLocked'].includes(store.status.state.phase)) {
     await call('quit');
     return;
   }

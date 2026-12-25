@@ -1,6 +1,7 @@
 // The part of the app without a window. Immich.exe starts it and talks to it through its input and output.
 // Usage: node engine.mjs --data <folder for the database, settings and logs>
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { networkInterfaces } from 'node:os';
@@ -10,12 +11,13 @@ import { HIDDEN_REASON, createSignInCheck, guard, passesSignInCheck } from './ac
 import { createChannel } from './channel.mjs';
 import { analyseFolder, findMediaLocationProblem, findPhotoFolderProblem, getDrive, isInside } from './folders.mjs';
 import { getGraphicsEnv, testGraphics } from './graphics.mjs';
-import { Home, getSystemFolder, hasLibrary, measureFolder } from './home.mjs';
+import { Home, allowUser, copyChecked, getSystemFolder, hasLibrary, measureFolder } from './home.mjs';
 import { ImmichClient, SignInRequired } from './immich.mjs';
 import { assess, pickGraphics, planResources, resolveResources, suggestLocation } from './machine.mjs';
 import { planDailyWork } from './schedule.mjs';
 import { Services, isPortFree } from './services.mjs';
 import { RESERVED_BYTES, Settings } from './settings.mjs';
+import { Vault } from './vault.mjs';
 
 const { values: options } = parseArgs({ options: { data: { type: 'string' } } });
 if (!options.data) {
@@ -36,6 +38,7 @@ let nightlyTimer;
 let measureTimer;
 let findProblem;
 let isFolderMissing = false;
+let currentFolder;
 
 const isLocked = () => {
   const { setupComplete, hasAdmin, isLocked: isWanted } = settings.values;
@@ -53,6 +56,71 @@ const announceLock = () => {
 const describeState = ({ phase, detail }) => ({ phase, detail: phase === 'failed' && isLocked() ? HIDDEN_REASON : detail });
 
 const services = new Services({ app, data, onState: (state) => channel.emit('state', describeState(state)) });
+
+const vault = new Vault({
+  app,
+  protect: (text) => channel.ask('protect', { text }),
+  unprotect: (text) => channel.ask('unprotect', { text }),
+  onLost: () =>
+    void services.stop().finally(() => services.fail('The vault closed unexpectedly. Start Immich again to open it.')),
+});
+
+/** Where Immich's own files are: in the folder the user chose, or in the vault inside it. */
+const getContent = () => (vault.isOpen ? path.join(vault.root, 'Immich') : settings.values.mediaLocation);
+
+// What moves in or out when the vault is turned on or off. Settings stay outside, as they are needed to open it.
+const CONTENT = [
+  ...['upload', 'library', 'profile', 'thumbs', 'encoded-video', 'backups'],
+  path.join('system', 'database'),
+  path.join('system', 'queue'),
+];
+const UNENCRYPTED_LOGS = ['server.log', 'server.log.old', 'queue.log', 'queue.log.old', 'database.log', 'database-start.log'];
+
+const removeContent = async (folder) => {
+  for (const name of [...CONTENT, path.join('system', 'temporary'), ...UNENCRYPTED_LOGS.map((log) => path.join('system', 'logs', log))]) {
+    await rm(path.join(folder, name), { recursive: true, force: true });
+  }
+};
+
+const moveContent = async (from, to, message) => {
+  await mkdir(getSystemFolder(to), { recursive: true });
+  for (const [index, name] of CONTENT.entries()) {
+    services.announce(`${message}, part ${index + 1} of ${CONTENT.length}`);
+    if (existsSync(path.join(from, name))) {
+      await copyChecked(path.join(from, name), path.join(to, name));
+    }
+  }
+  await allowUser(getSystemFolder(to));
+};
+
+const requireRoomForCopy = async (from) => {
+  services.announce('Checking the free space');
+  const bytes = await measureFolder(from, ['vault']);
+  const { freeBytes, root } = await getDrive(settings.values.mediaLocation);
+  if (freeBytes < bytes + RESERVED_BYTES) {
+    const missing = Math.ceil((bytes + RESERVED_BYTES - freeBytes) / 1024 ** 3);
+    throw new Error(`Drive ${root} needs ${missing} GB more free space, because everything is copied and checked before the old copy is removed.`);
+  }
+};
+
+/** Opens the vault if there is one. Returns false if it needs the user's password first. */
+const openVault = async () => {
+  if (vault.exists && !vault.isComplete) {
+    // Turning it on was interrupted. The files outside it were never touched, so it can start over.
+    await vault.remove();
+  }
+  if (vault.exists && !(await vault.unlockWithWindows())) {
+    return false;
+  }
+  if (settings.values.isContentLeft) {
+    if (vault.exists) {
+      await removeContent(settings.values.mediaLocation);
+    }
+    await settings.update({ isContentLeft: false });
+  }
+  services.use(getSystemFolder(getContent()));
+  return true;
+};
 
 const readMediaTypes = async () => JSON.parse(await readFile(path.join(import.meta.dirname, 'media-types.json'), 'utf8'));
 
@@ -87,7 +155,7 @@ const MEASURE_AT_MOST_EVERY_MS = 60_000;
 const measure = async () => {
   clearTimeout(measureTimer);
   const startedAt = Date.now();
-  const otherBytes = await measureFolder(settings.values.mediaLocation, COUNTED_BY_IMMICH);
+  const otherBytes = (await measureFolder(getContent(), COUNTED_BY_IMMICH)) + (vault.isOpen ? await measureFolder(getSystemFolder(settings.values.mediaLocation)) : 0);
   if (otherBytes !== settings.values.otherBytes) {
     await settings.update({ otherBytes });
   }
@@ -101,7 +169,9 @@ const measure = async () => {
 const useFolder = async (folder) => {
   settings.use(getSystemFolder(folder));
   services.use(getSystemFolder(folder));
+  currentFolder = folder;
   await settings.load();
+  await vault.use(folder);
   if (settings.values.mediaLocation !== folder) {
     await settings.update({ mediaLocation: folder }); // its drive has another letter now
   }
@@ -161,7 +231,7 @@ const addFolder = async ({ path: folder, readOnly }) => {
   const absolute = path.resolve(folder);
   const added = (await client.getFolders()).flatMap(({ paths }) => paths);
   const { mediaLocation } = settings.values;
-  const problem = await findPhotoFolderProblem(absolute, { mediaLocation, added });
+  const problem = vault.isOpen && isInside(vault.root, absolute) ? 'That folder is in the vault, so its photos are already in Immich.' : await findPhotoFolderProblem(absolute, { mediaLocation, added });
   if (problem) {
     throw new Error(problem);
   }
@@ -190,7 +260,13 @@ const start = async () => {
     services.fail(findProblem);
     throw new Error(findProblem);
   }
-  const { port, mediaLocation, resources, lastNightlyAt } = settings.values;
+  if (!(await openVault())) {
+    services.waitForVault();
+    return;
+  }
+  const { port, resources, lastNightlyAt } = settings.values;
+  const mediaLocation = getContent();
+  await settings.update({}); // Immich needs the rules beside the settings before it starts
   const chosen = graphics.find(({ id, works }) => works && id === resources.graphics);
   const { cpus, memoryMb } = resolveResources(resources);
   await channel.ask('applyLimits', { cpuPercent: resources.cpuPercent, memoryMb, graphicsPercent: chosen ? resources.graphicsPercent : 100 });
@@ -251,6 +327,7 @@ const methods = {
       setupComplete,
       ...(!isLocked() && { mediaLocation, storageLimitBytes, resources, pendingFolders }),
       isFolderMissing,
+      vault: { exists: vault.exists, opensByItself: vault.opensByItself, hasDriver: Vault.hasDriver },
       isLocked: isLocked(),
       isLockWanted: settings.values.isLocked,
       url: `http://localhost:${port}`,
@@ -301,7 +378,7 @@ const methods = {
     return describeLocation(folder);
   },
 
-  completeSetup: async ({ mediaLocation, storageLimitBytes, resources, folders }) => {
+  completeSetup: async ({ mediaLocation, storageLimitBytes, resources, folders, encryption }) => {
     const location = path.resolve(mediaLocation);
     const problem = await findMediaLocationProblem(location);
     if (problem) {
@@ -312,9 +389,22 @@ const methods = {
     }
     requireRoom(await describeLocation(location), storageLimitBytes);
     await requireWritableFolder(location);
+    const checked = checkResources(resources);
     settings.use(getSystemFolder(location));
     services.use(getSystemFolder(location));
+    currentFolder = location;
     const id = randomUUID();
+    await vault.use(location);
+    let recoveryKey;
+    if (encryption) {
+      try {
+        recoveryKey = await vault.create(encryption);
+        await vault.markComplete();
+      } catch (error) {
+        await vault.remove();
+        throw error;
+      }
+    }
     let { port } = settings.values;
     while (!(await isPortFree(port))) {
       port++;
@@ -324,11 +414,12 @@ const methods = {
       setupComplete: true,
       mediaLocation: location,
       storageLimitBytes,
-      resources: checkResources(resources),
+      resources: checked,
       pendingFolders: folders,
       port,
     });
     await home.remember(location, id);
+    return { recoveryKey };
   },
 
   /** Uses a library made earlier, for example before Windows was installed again. */
@@ -348,7 +439,10 @@ const methods = {
   },
 
   start,
-  stop: () => services.stop(),
+  stop: async () => {
+    await services.stop();
+    await vault.close();
+  },
   restart: async () => {
     await services.stop();
     await start();
@@ -363,6 +457,70 @@ const methods = {
     }
     await settings.update({ pendingFolders: [] });
     return { problems };
+  },
+
+  /** Anyone may try, as the vault itself decides. */
+  unlockVault: async ({ password, recoveryKey }) => {
+    if (!vault.exists) {
+      throw new Error('This library has no vault.');
+    }
+    await vault.unlock({ password, recoveryKey });
+    await start();
+  },
+
+  turnOnVault: async ({ password, opensByItself }) => {
+    if (vault.exists) {
+      throw new Error('The vault is already on.');
+    }
+    const folder = settings.values.mediaLocation;
+    await services.stop();
+    try {
+      await requireRoomForCopy(folder);
+      const recoveryKey = await vault.create({ password, opensByItself });
+      await moveContent(folder, getContent(), 'Encrypting your library');
+      await settings.update({ isContentLeft: true });
+      await vault.markComplete();
+      await start();
+      return { recoveryKey };
+    } catch (error) {
+      if (vault.exists && !vault.isComplete) {
+        await vault.remove();
+        await settings.update({ isContentLeft: false });
+      }
+      void start().catch(() => {});
+      throw error;
+    }
+  },
+
+  turnOffVault: async (secret) => {
+    await vault.check(secret);
+    const folder = settings.values.mediaLocation;
+    const taken = CONTENT.find((name) => !settings.values.isContentLeft && existsSync(path.join(folder, name)));
+    if (taken) {
+      throw new Error(`${path.join(folder, taken)} already exists. Move it away first.`);
+    }
+    await services.stop();
+    try {
+      await vault.unlock(secret);
+      await requireRoomForCopy(getContent());
+      await settings.update({ isContentLeft: true });
+      await moveContent(getContent(), folder, 'Decrypting your library');
+      await vault.remove();
+      await settings.update({ isContentLeft: false });
+    } finally {
+      void start().catch(() => {});
+    }
+  },
+
+  /** Changes to how the vault opens need the password or the recovery key again. */
+  changeVault: async ({ secret, opensByItself, newPassword, isNewRecoveryKey }) => {
+    if (newPassword !== undefined) {
+      await vault.setPassword(newPassword, secret);
+    }
+    if (opensByItself !== undefined) {
+      await vault.setOpensByItself(opensByItself, newPassword === undefined ? secret : { password: newPassword });
+    }
+    return { recoveryKey: isNewRecoveryKey ? await vault.replaceRecoveryKey(secret) : undefined };
   },
 
   signIn: async (account) => {
@@ -428,6 +586,7 @@ const quit = async () => {
     analysis.abort();
   }
   await services.stop();
+  await vault.close();
   process.exit(0);
 };
 
@@ -444,7 +603,7 @@ const findFolder = async () => {
       return;
     }
     if (folder) {
-      if (services.dataFolder !== getSystemFolder(folder)) {
+      if (currentFolder !== folder) {
         await useFolder(folder);
       }
       await home.tidyProfile();

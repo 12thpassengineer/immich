@@ -225,8 +225,13 @@ internal sealed class ImmichApp : ApplicationContext
                 "starting" => "Immich is starting",
                 "stopping" => "Immich is closing",
                 "failed" => "Immich has a problem",
+                "vaultLocked" => "Immich's vault is locked",
                 _ => "Immich",
             };
+            if (_phase == "vaultLocked")
+            {
+                Notify("Immich's vault is locked", "Open Immich and enter the vault password to start it.");
+            }
             if (_phase == "failed")
             {
                 Notify("Immich has stopped", state.Text("detail"));
@@ -246,6 +251,14 @@ internal sealed class ImmichApp : ApplicationContext
 
     private object? AnswerEngine(string method, Dictionary<string, object?> parameters)
     {
+        if (method == "protect")
+        {
+            return AccountEncryption.Protect(parameters.Text("text"));
+        }
+        if (method == "unprotect")
+        {
+            return AccountEncryption.Unprotect(parameters.Text("text"));
+        }
         if (method != "applyLimits")
         {
             throw new InvalidOperationException($"Unknown request: {method}");
@@ -329,6 +342,20 @@ internal sealed class ImmichApp : ApplicationContext
 
             case "allowPhones":
                 return await Task.Run(() => PhoneAccess.Allow(_serverProgram));
+
+            case "installVaultDriver":
+                return await Task.Run(() => VaultDriver.Install(Path.Combine(_appFolder, "vault", "Dokan_x64.msi")));
+
+            case "saveText":
+                using (var dialog = new SaveFileDialog { FileName = parameters.Text("name"), Filter = "Text|*.txt", OverwritePrompt = true })
+                {
+                    if (dialog.ShowDialog(_window) != DialogResult.OK)
+                    {
+                        return false;
+                    }
+                    File.WriteAllText(dialog.FileName, parameters.Text("text"));
+                    return true;
+                }
 
             case "closeWindow":
                 CloseWindow();

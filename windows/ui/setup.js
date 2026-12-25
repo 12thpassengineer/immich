@@ -1,4 +1,4 @@
-// The first run: six steps from checking this PC to creating the admin account.
+// The first run: seven steps from checking this PC to creating the admin account.
 import { call, on } from './bridge.js';
 import { backgroundChoices, getSuggestedResources, performanceChoices } from './choices.js';
 import {
@@ -11,6 +11,7 @@ import {
   icon,
   size,
 } from './parts.js';
+import { getEncryption, prepareVault, showRecoveryKey, vaultStep } from './vault.js';
 
 const VERDICTS = {
   ready: { title: 'This PC is ready for Immich', intro: 'It has everything Immich needs.' },
@@ -237,12 +238,16 @@ const backgroundStep = ({ choices }) => [
 
 const saveSetup = async ({ choices }) => {
   await call('setBackground', choices.background);
-  await call('completeSetup', {
+  const { recoveryKey } = await call('completeSetup', {
+    encryption: getEncryption(choices.vault),
     mediaLocation: choices.location.path,
     storageLimitBytes: choices.limitBytes,
     resources: choices.resources,
     folders: choices.folders.map(({ path, readOnly }) => ({ path, readOnly })),
   });
+  if (recoveryKey) {
+    await showRecoveryKey(recoveryKey);
+  }
   void call('start').catch(() => {}); // the state event says what went wrong
 };
 
@@ -317,6 +322,7 @@ const STEPS = [
   { name: 'This PC', render: computerStep },
   { name: 'Your photos', render: photosStep },
   { name: 'Storage', render: storageStep },
+  { name: 'Encryption', render: vaultStep, next: 'Continue', onNext: prepareVault, busy: 'Checking' },
   { name: 'Performance', render: performanceStep },
   { name: 'Background', render: backgroundStep, next: 'Start Immich', onNext: saveSetup },
   { name: 'Your account', render: accountStep, isLast: true },
@@ -332,7 +338,7 @@ export const showSetup = async ({ store, onDone, onOpen }) => {
     const step = STEPS[index];
     const { element, report } = createReport();
     const label = step.next ?? 'Continue';
-    const next = actionButton({ label, busy: step.onNext && 'Starting', kind: 'primary', report }, async () => {
+    const next = actionButton({ label, busy: step.onNext && (step.busy ?? 'Starting'), kind: 'primary', report }, async () => {
       await step.onNext?.({ choices });
       goTo(index + 1);
     });

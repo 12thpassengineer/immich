@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-export const startEngine = (app, data) => {
+export const startEngine = (app, data, { account = 'someone' } = {}) => {
   const child = spawn(path.join(app, 'node', 'node.exe'), [path.join(app, 'runtime', 'engine.mjs'), '--data', data], {
     stdio: ['pipe', 'pipe', 'inherit'],
   });
@@ -23,6 +23,11 @@ export const startEngine = (app, data) => {
       if (message.event === 'state') {
         console.log(`     ${message.data.phase} ${message.data.detail}`);
       }
+    } else if (message.method === 'protect') {
+      send({ id: message.id, result: `${account}:${message.params.text}` });
+    } else if (message.method === 'unprotect') {
+      const isSame = message.params.text.startsWith(`${account}:`);
+      send({ id: message.id, ...(isSame ? { result: message.params.text.slice(account.length + 1) } : { error: 'Another account.' }) });
     } else if (message.method) {
       assert.equal(message.method, 'applyLimits');
       limits.push(message.params);

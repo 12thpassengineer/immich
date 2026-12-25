@@ -29,6 +29,19 @@ Remove-Item "$App\vips\bin" -Recurse
 Copy-Item "$($library.FullName)\bin" "$App\vips\bin" -Recurse
 Get-ChildItem "$App\vips\bin" -Filter *.exe | Remove-Item
 
+# the vault: gocryptfs-format encryption, and the driver that shows an open vault as a drive
+$vaultFiles = @{
+  'https://github.com/bailey27/cppcryptfs/releases/download/v1.4.5.2/cppcryptfs.exe' = 'e8721d8ad7f6c1c9c4b07442adf3a309e3e65516e1e9c579e1840817d4974b1f'
+  'https://github.com/bailey27/cppcryptfs/releases/download/v1.4.5.2/cppcryptfsctl.exe' = '587be2317a762ba8bc0f374cff97530d38bafa9db033ad7690a9dc521d2651f5'
+  'https://github.com/dokan-dev/dokany/releases/download/v2.3.1.1000/Dokan_x64.msi' = '69ff8cb37bfec3a75921c85ffd1c6370b50a9ec4ecef2cf3a009d488dcbf5465'
+}
+New-Item -ItemType Directory "$App\vault" | Out-Null
+foreach ($url in $vaultFiles.Keys) {
+  $file = "$App\vault\$(Split-Path $url -Leaf)"
+  Invoke-WebRequest $url -OutFile $file -MaximumRetryCount 6 -RetryIntervalSec 10
+  if ((Get-FileHash $file).Hash -ne $vaultFiles[$url]) { throw "$file is not the expected file" }
+}
+
 # window and engine
 Copy-Item "$repository\windows\ui" "$App\ui" -Recurse
 Copy-Item "$repository\web\src\lib\assets\fonts\GoogleSans\GoogleSans.ttf" "$App\ui"

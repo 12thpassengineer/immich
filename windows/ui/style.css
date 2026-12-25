@@ -585,6 +585,16 @@ footer .report {
   background: var(--petal-yellow);
 }
 
+.recovery-key {
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--field);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+
 .previews {
   background: color-mix(in srgb, var(--petal-blue) 60%, var(--petal-yellow));
 }

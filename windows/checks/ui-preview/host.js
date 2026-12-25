@@ -44,16 +44,18 @@ const place = {
   suggestedBytes: 565 * GIB,
 };
 const background = { keepInTray: false, startWithWindows: false };
-let state = { phase: isSetUp ? 'ready' : 'stopped', detail: '' };
+let state = { phase: query.get('vault') === 'locked' ? 'vaultLocked' : isSetUp ? 'ready' : 'stopped', detail: '' };
 let admin;
 let isLockWanted = isSetUp;
 const isLocked = () => isLockWanted && !admin;
+let hasVault = false;
 let limitBytes = 565 * GIB;
 let folders = [
   { id: '1', paths: ['E:\\Photos\\Family'], photos: 12_481, videos: 312, bytes: 148 * GIB, readOnly: true, refreshedAt: 'x' },
   { id: '2', paths: ['D:\\Camera uploads'], photos: 0, videos: 0, bytes: 0, readOnly: false, refreshedAt: null },
 ];
 
+const RECOVERY_KEY = 'ABCD-EFGH-2345-6789-JKLM-NPQR-STUV-WXYZ';
 const listeners = new Set();
 const send = (data) => listeners.forEach((listener) => listener({ data: structuredClone(data) }));
 const emit = (event, data) => send({ event, data });
@@ -75,7 +77,7 @@ const requireAdmin = () => {
 };
 
 const answers = {
-  load: () => ({ isLocked: isLocked(), isLockWanted, admin, setupComplete: isSetUp, state, hasAdmin: isSetUp || undefined, resources: { cpuPercent: 50, memoryPercent: 50, graphicsPercent: 80, graphics: 'nvidia' }, assessment: undefined }),
+  load: () => ({ vault: { exists: query.has('vault') || hasVault, opensByItself: false, hasDriver: true }, isLocked: isLocked(), isLockWanted, admin, setupComplete: isSetUp, state, hasAdmin: isSetUp || undefined, resources: { cpuPercent: 50, memoryPercent: 50, graphicsPercent: 80, graphics: 'nvidia' }, assessment: undefined }),
   getHardware: () => ({}),
   assess: async () => {
     await wait(700);
@@ -101,7 +103,24 @@ const answers = {
   cancelAnalysis: () => {},
   suggestLocation: () => ({ path: place.path }),
   describeLocation: () => place,
-  completeSetup: () => wait(500),
+  completeSetup: async ({ encryption }) => {
+    await wait(500);
+    return encryption ? { recoveryKey: RECOVERY_KEY } : {};
+  },
+  unlockVault: async ({ password, recoveryKey }) => {
+    await wait(400);
+    if (password !== 'x' && !recoveryKey) {
+      throw new Error('That is not the vault password.');
+    }
+    await start();
+  },
+  turnOnVault: async () => {
+    await wait(500);
+    hasVault = true;
+    return { recoveryKey: RECOVERY_KEY };
+  },
+  changeVault: ({ isNewRecoveryKey }) => ({ recoveryKey: isNewRecoveryKey ? RECOVERY_KEY : undefined }),
+  saveText: () => true,
   start,
   stop: async () => {
     setState('stopping', 'Saving everything');

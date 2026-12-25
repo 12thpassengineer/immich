@@ -22,6 +22,8 @@ const defaults = {
   // Shares of this PC, in percent.
   resources: { cpuPercent: 50, memoryPercent: 50, graphicsPercent: 80, graphics: null },
   lastNightlyAt: 0,
+  // Whether a finished or interrupted change to the vault left files outside it that this app put there.
+  isContentLeft: false,
   // Whether seeing and changing the settings needs the admin's sign-in.
   isLocked: true,
   hasAdmin: false,
