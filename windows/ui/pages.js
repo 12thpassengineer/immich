@@ -4,6 +4,16 @@ import { backgroundChoices, performanceChoices } from './choices.js';
 import { askFirst } from './dialogs.js';
 import { actionButton, checkbox, createDriveMap, createLimitControl, createReport, describePhotos, h } from './parts.js';
 
+const UPDATE_EVERY_MS = 3000;
+const STOP_UPDATING_AFTER_MS = 60_000;
+
+const describeFolder = ({ photos, videos, bytes, refreshedAt }) => {
+  if (photos + videos > 0) {
+    return describePhotos({ photos, videos, bytes });
+  }
+  return refreshedAt ? 'No photos found.' : 'Reading the folder.';
+};
+
 const PHASES = {
   ready: { title: 'Immich is running', text: 'Open it in your browser, or connect a phone.' },
   starting: { title: 'Immich is starting' },
@@ -138,6 +148,7 @@ const foldersPage = ({ signal }) => {
   const intro = h('p', { class: 'intro' }, 'Immich shows these photos from where they are, without copying them.');
   const content = h('div', { class: 'stack' });
   const { element, report } = createReport();
+  const summaries = new Map();
   let timer;
   signal.addEventListener('abort', () => clearTimeout(timer));
 
@@ -155,14 +166,39 @@ const foldersPage = ({ signal }) => {
     await refresh();
   };
 
-  const createFolder = ({ id, paths, photos, videos, bytes, readOnly, refreshedAt }) => {
+  /** Follows an import until nothing has changed for a minute. */
+  const follow = (changedAt = Date.now()) => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const folders = await call('getFolders').catch(handle);
+      if (!folders || signal.aborted) {
+        return;
+      }
+      let lastChange = changedAt;
+      for (const folder of folders) {
+        const summary = summaries.get(folder.id);
+        const text = describeFolder(folder);
+        if (summary && summary.textContent !== text) {
+          summary.textContent = text;
+          lastChange = Date.now();
+        }
+      }
+      if (Date.now() - lastChange < STOP_UPDATING_AFTER_MS) {
+        follow(lastChange);
+      }
+    }, UPDATE_EVERY_MS);
+  };
+
+  const createFolder = (folder) => {
+    const { id, paths, readOnly } = folder;
     const [path] = paths;
-    const isEmpty = photos + videos === 0;
+    const summary = h('p', { class: 'note', role: 'status' }, describeFolder(folder));
+    summaries.set(id, summary);
     return h(
       'li',
       { class: 'folder' },
       h('div', { class: 'folder-head' }, h('strong', { class: 'path' }, path), h('button', { class: 'button quiet', type: 'button', onclick: () => call('openFolder', { path }) }, 'Show')),
-      h('p', { class: 'note' }, isEmpty ? (refreshedAt ? 'No photos found.' : 'Reading the folder.') : describePhotos({ photos, videos, bytes })),
+      summary,
       checkbox({ label: 'Read-only', note: "Immich can show these photos but can't change or delete them.", checked: readOnly }, async (value, input) => {
         report('');
         if (!value) {
@@ -218,8 +254,8 @@ const foldersPage = ({ signal }) => {
       folders.length > 0 ? h('ul', { class: 'folders' }, folders.map((folder) => createFolder(folder))) : h('p', {}, 'No folders yet. Add one that already has photos in it.'),
       h('div', { class: 'actions' }, add),
     );
-    if (folders.some(({ refreshedAt, photos, videos }) => !refreshedAt || photos + videos === 0)) {
-      timer = setTimeout(refresh, 5000);
+    if (folders.length > 0) {
+      follow();
     }
   };
   refresh();

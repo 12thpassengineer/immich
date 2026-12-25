@@ -55,7 +55,8 @@ export const describePhotos = ({ photos, videos, bytes }) => {
   if (videos > 0) {
     parts.push(count(videos, 'video', 'videos'));
   }
-  return `${parts.join(' and ')}, ${size(bytes)}`;
+  const total = parts.join(' and ');
+  return bytes > 0 ? `${total}, ${size(bytes)}` : total;
 };
 
 /** A button that shows it is busy, and reports what went wrong beside it. */
