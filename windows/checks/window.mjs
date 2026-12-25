@@ -1,0 +1,233 @@
+// Uses the real Immich.exe: its window, the Windows folder picker, the limits, the tray, the startup entry, and what
+// is left after it is closed or killed.
+// Usage: node window.mjs <app folder> <work folder> <folder with sample photos> <folder with playwright-core>
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { copyFile, mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { until } from './engine-client.mjs';
+
+const [app, work, samples, tools] = process.argv.slice(2).map((folder) => path.resolve(folder));
+const { chromium } = createRequire(path.join(tools, 'package.json'))('playwright-core');
+const program = path.join(app, 'Immich.exe');
+const photos = path.join(work, 'Family photos');
+const mediaLocation = path.join(work, 'Phone photos');
+const ok = (what) => console.log(`ok   ${what}`);
+
+const powershell = (script) =>
+  execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
+
+const open = (...options) =>
+  spawn(program, options, {
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      IMMICH_APP_DATA: path.join(work, 'Window data'),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333',
+    },
+  });
+
+const connect = () =>
+  until('the window', async () => {
+    const browser = await chromium.connectOverCDP('http://127.0.0.1:9333');
+    const page = browser.contexts()[0].pages()[0];
+    if (!page) {
+      await browser.close();
+      return;
+    }
+    page.setDefaultTimeout(30_000);
+    page.on('pageerror', (error) => console.error(`page error: ${error.message}`));
+    return page;
+  });
+
+/** Chooses a folder in the real Windows dialog, by typing its path. */
+const chooseFolder = (title, folder) =>
+  until(`the dialog "${title}"`, () => {
+    const typed = folder.replaceAll(/[+^%~(){}[\]]/g, '{$&}').replaceAll("'", "''");
+    return powershell(`$shell = New-Object -ComObject WScript.Shell
+      if ($shell.AppActivate('${title}')) { Start-Sleep -Milliseconds 700; $shell.SendKeys('${typed}{ENTER}'); 'typed' }`);
+  });
+
+const heading = (page, name, timeout = 30_000) =>
+  page.getByRole('heading', { level: 1, name }).waitFor({ timeout });
+
+const getPrograms = () =>
+  JSON.parse(
+    powershell(`ConvertTo-Json -Compress @(Get-Process | Where-Object { $_.Path -like '${app}\\*' -and $_.Path -ne '${program}' } |
+      ForEach-Object { @{ name = $_.Name; affinity = [long]$_.ProcessorAffinity; priority = "$($_.PriorityClass)" } })`) || '[]',
+  );
+const countBits = (value) => value.toString(2).replaceAll('0', '').length;
+const ping = () =>
+  fetch('http://127.0.0.1:2283/api/server/ping').then(
+    (response) => response.ok,
+    () => false,
+  );
+const startupEntry = () =>
+  powershell("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction SilentlyContinue).Immich");
+const closeWindow = () => powershell("(Get-Process Immich).CloseMainWindow()");
+const hasWindow = () => powershell("@(Get-Process Immich | Where-Object MainWindowHandle -ne 0).Count") !== '0';
+const everythingClosed = () =>
+  until('everything to close', () => powershell(`@(Get-Process | Where-Object { $_.Path -like '${app}\\*' }).Count`) === '0', 60);
+
+const checkLayout = async (page, name) => {
+  const problems = await page.evaluate(() => {
+    const limit = window.innerWidth;
+    return [...document.querySelectorAll('main *, footer *')]
+      .filter((element) => element.getClientRects().length > 0 && element.getBoundingClientRect().right > limit + 0.5)
+      .map((element) => `${element.tagName} ${element.className}`);
+  });
+  assert.deepEqual(problems, [], `${name}: parts reach outside the window`);
+};
+
+await mkdir(photos, { recursive: true });
+await mkdir(mediaLocation, { recursive: true });
+await copyFile(path.join(samples, 'plain.jpg'), path.join(photos, 'plain.jpg'));
+
+// setup
+open();
+let page = await connect();
+await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 90_000 });
+console.log((await page.locator('.requirements').innerText()).replaceAll(/^/gm, '     '));
+await checkLayout(page, 'This PC');
+await page.getByRole('button', { name: 'Continue' }).click();
+
+await page.getByRole('button', { name: 'Add a folder' }).click();
+await chooseFolder('Choose a folder with photos', photos);
+await page.getByText('1 photo, less than 1 MB').waitFor();
+assert.ok(await page.getByRole('checkbox', { name: 'Read-only' }).isChecked(), 'read-only unless the user changes it');
+ok('a folder chosen in the Windows dialog is counted, and is read-only');
+await checkLayout(page, 'Your photos');
+await page.getByRole('button', { name: 'Continue' }).click();
+
+const limit = page.getByRole('slider', { name: 'Limit for new photos' });
+await limit.waitFor();
+assert.match(await limit.getAttribute('aria-valuetext'), /, (79|80|81)% of the free space$/);
+await page.getByRole('button', { name: 'Change' }).click();
+await chooseFolder('Choose where to save new photos', mediaLocation);
+await page.getByText(mediaLocation, { exact: true }).waitFor();
+await limit.fill('3');
+assert.match(await limit.getAttribute('aria-valuetext'), /^3 GB, /);
+await checkLayout(page, 'New photos');
+await page.getByRole('button', { name: 'Continue' }).click();
+
+await page.getByRole('slider', { name: 'Processor' }).fill('2');
+await page.getByRole('slider', { name: 'Memory' }).fill('4');
+await checkLayout(page, 'Performance');
+await page.getByRole('button', { name: 'Continue' }).click();
+
+const keepRunning = page.getByRole('checkbox', { name: 'Keep running when I close the window' });
+const startWithWindows = page.getByRole('checkbox', { name: 'Start Immich when I sign in to Windows' });
+assert.deepEqual([await keepRunning.isChecked(), await startWithWindows.isChecked()], [false, false], 'off unless chosen');
+await page.getByText('it can use the processor, memory and graphics card').waitFor();
+await keepRunning.check();
+await startWithWindows.check();
+await page.getByRole('button', { name: 'Start Immich' }).click();
+
+await heading(page, 'Create the admin account');
+await page.getByLabel('Name').fill('Admin');
+await page.getByLabel('Email').fill('admin@example.com');
+await page.getByLabel('Password, at least 8 characters').fill('admin-password');
+await page.getByLabel('Password again').fill('admin-password');
+await page.getByRole('button', { name: 'Create account' }).click();
+await heading(page, 'Immich is running', 600_000);
+await page.getByText('Connect a phone').waitFor();
+await checkLayout(page, 'Home');
+ok('setup finishes with Immich running');
+
+// limits
+const programs = getPrograms();
+console.log(`     ${[...new Set(programs.map(({ name }) => name))].join(', ')}`);
+assert.ok(['node', 'postgres', 'valkey-server'].every((name) => programs.some((other) => other.name === name)));
+for (const { name, affinity, priority } of programs) {
+  assert.deepEqual([countBits(affinity), priority], [2, 'BelowNormal'], name);
+}
+ok('Windows limits every part of Immich to 2 processor threads, at a lower priority');
+
+// the folder from setup
+await page.getByRole('button', { name: 'Photo folders' }).click();
+await page.getByText('1 photo, less than 1 MB').waitFor({ timeout: 90_000 });
+await page.getByRole('button', { name: 'Remove from Immich' }).waitFor();
+await checkLayout(page, 'Photo folders');
+ok('the folder from setup is in Immich');
+
+// phones
+const callHost = (method) =>
+  page.evaluate(
+    (name) =>
+      new Promise((resolve) => {
+        const id = `check-${name}`;
+        const listen = ({ data }) => {
+          if (data.id === id) {
+            window.chrome.webview.removeEventListener('message', listen);
+            resolve(data);
+          }
+        };
+        window.chrome.webview.addEventListener('message', listen);
+        window.chrome.webview.postMessage({ id, method: name, params: {} });
+      }),
+    method,
+  );
+assert.equal((await callHost('allowPhones')).result, true);
+assert.equal((await callHost('getPhoneAccess')).result.isAllowed, true);
+assert.equal(powershell("(Get-NetFirewallRule -DisplayName Immich | Get-NetFirewallApplicationFilter).Program"), path.join(app, 'node', 'node.exe'));
+powershell('Remove-NetFirewallRule -DisplayName Immich');
+ok('phones can be allowed through Windows Firewall');
+
+// tray and startup
+assert.equal(startupEntry(), `"${program}" --background`);
+closeWindow();
+await until('the window to close', () => !hasWindow());
+assert.ok(await ping(), 'Immich keeps running without its window');
+open();
+page = await connect();
+await heading(page, 'Immich is running');
+assert.equal(powershell('@(Get-Process Immich).Count'), '1', 'opening it twice shows the same one');
+ok('it keeps running in the tray, and opening it again brings the window back');
+
+// changing the limits later
+await page.getByRole('button', { name: 'Performance' }).click();
+await page.getByRole('slider', { name: 'Processor' }).fill('3');
+await page.getByRole('button', { name: 'Save and restart Immich' }).click();
+await until('the restart', async () => (await ping()) && getPrograms().every(({ affinity }) => countBits(affinity) === 3));
+ok('new limits apply after a restart');
+
+await page.getByRole('button', { name: 'Storage' }).click();
+await limit.waitFor();
+await limit.fill('4');
+await page.getByRole('button', { name: 'Save limit' }).click();
+await until('the new limit', async () => (await limit.getAttribute('aria-valuetext'))?.startsWith('4 GB') && (await page.getByRole('button', { name: 'Save limit' }).isDisabled()));
+await checkLayout(page, 'Storage');
+ok('the storage limit can be changed while Immich runs');
+
+await page.getByRole('button', { name: 'Background' }).click();
+await startWithWindows.uncheck();
+await until('the startup entry to go', () => startupEntry() === '');
+await keepRunning.uncheck();
+await sleep(500);
+ok('starting with Windows can be turned off again');
+
+// closing
+closeWindow();
+await page.getByRole('dialog').getByRole('button', { name: 'Close Immich' }).click();
+await everythingClosed();
+assert.equal(await ping(), false);
+ok('closing the window stops everything');
+
+// killed, as by Task Manager
+open();
+page = await connect();
+await heading(page, 'Immich is running', 180_000);
+powershell('Stop-Process -Name Immich -Force');
+await everythingClosed();
+ok('killing it leaves nothing running');
+
+open();
+page = await connect();
+await heading(page, 'Immich is running', 180_000);
+closeWindow();
+await page.getByRole('dialog').getByRole('button', { name: 'Close Immich' }).click();
+await everythingClosed();
+ok('it starts normally after being killed');
+process.exit(0);

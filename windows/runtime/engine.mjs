@@ -9,7 +9,7 @@ import { createChannel } from './channel.mjs';
 import { analyseFolder, findMediaLocationProblem, findPhotoFolderProblem, getDrive, isInside } from './folders.mjs';
 import { getGraphicsEnv, testGraphics } from './graphics.mjs';
 import { ImmichClient } from './immich.mjs';
-import { assess, pickGraphics, planResources } from './machine.mjs';
+import { assess, pickGraphics, planResources, suggestLocation } from './machine.mjs';
 import { planDailyWork } from './schedule.mjs';
 import { Services, isPortFree } from './services.mjs';
 import { RESERVED_BYTES, Settings } from './settings.mjs';
@@ -25,6 +25,8 @@ const settings = new Settings(data);
 const client = new ImmichClient(() => settings.values.port);
 const analyses = new Map();
 let graphics = [];
+let computer;
+let assessment;
 let nightlyTimer;
 
 const services = new Services({ app, data, onState: (state) => channel.emit('state', state) });
@@ -147,8 +149,11 @@ const getAddresses = () =>
     .map(({ name, address }) => ({ name, url: `http://${address}:${settings.values.port}` }));
 
 const assessHardware = async ({ hardware }) => {
+  computer = hardware;
   graphics = await testGraphics(app, hardware.graphics);
-  return { ...assess(hardware, graphics), graphics, suggestedGraphics: pickGraphics(graphics)?.id ?? null };
+  assessment = { ...assess(hardware, graphics), graphics, suggestedGraphics: pickGraphics(graphics)?.id ?? null };
+  channel.emit('assessed', assessment);
+  return assessment;
 };
 
 const methods = {
@@ -172,6 +177,7 @@ const methods = {
       state: services.state,
       hasAdmin: services.isReady ? await client.hasAdmin().catch(() => {}) : undefined,
       admin: client.admin,
+      assessment,
     };
   },
 
@@ -203,6 +209,8 @@ const methods = {
   },
 
   cancelAnalysis: ({ path: folder }) => analyses.get(folder)?.abort(),
+
+  suggestLocation: ({ folders }) => ({ path: suggestLocation(computer, folders) }),
 
   describeLocation: async ({ path: folder }) => {
     const problem = await findMediaLocationProblem(folder);

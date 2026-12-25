@@ -1,0 +1,310 @@
+// The pages after setup.
+import { call, on } from './bridge.js';
+import { backgroundChoices, performanceChoices } from './choices.js';
+import { askFirst } from './dialogs.js';
+import { actionButton, checkbox, createDriveMap, createLimitControl, createReport, describePhotos, h } from './parts.js';
+
+const PHASES = {
+  ready: { title: 'Immich is running', text: 'Open it in your browser, or connect a phone.' },
+  starting: { title: 'Immich is starting' },
+  stopping: { title: 'Immich is stopping' },
+  stopped: { title: 'Immich is stopped', text: "Phones and browsers can't connect until you start it." },
+  failed: { title: 'Immich has a problem' },
+};
+
+const createPhoneHelp = async (report) => {
+  const [addresses, access] = await Promise.all([call('getAddresses'), call('getPhoneAccess')]);
+  const help = h('section', {}, h('h2', {}, 'Connect a phone'));
+  if (addresses.length === 0) {
+    help.append(h('p', {}, 'Connect this PC to your Wi-Fi or router first.'));
+    return help;
+  }
+  const refresh = async () => help.replaceWith(await createPhoneHelp(report));
+  if (access.isPublicNetwork) {
+    help.append(
+      h(
+        'div',
+        { class: 'notice' },
+        h('p', {}, 'Windows treats this network as public, so phones are blocked. If this is your home network, set it to private in Windows Settings.'),
+        h('div', { class: 'actions' }, actionButton({ label: 'Open network settings', report }, () => call('openNetworkSettings')), actionButton({ label: 'Check again', report }, refresh)),
+      ),
+    );
+  } else if (!access.isAllowed) {
+    help.append(
+      h(
+        'div',
+        { class: 'notice' },
+        h('p', {}, 'Windows Firewall may be blocking phones. Allow them on your home network, and Windows will ask you to confirm.'),
+        h(
+          'div',
+          { class: 'actions' },
+          actionButton({ label: 'Allow phones', busy: 'Waiting for Windows', report }, async () => {
+            await call('allowPhones');
+            await refresh();
+          }),
+        ),
+      ),
+    );
+  }
+  help.append(
+    h(
+      'ol',
+      { class: 'instructions' },
+      h('li', {}, 'Install the Immich app from the App Store or Google Play.'),
+      h('li', {}, 'Connect the phone to the same Wi-Fi as this PC.'),
+      h(
+        'li',
+        {},
+        addresses.length === 1 ? 'Type this address in the app:' : 'Type one of these addresses in the app:',
+        addresses.map(({ url }) => {
+          const copy = actionButton({ label: 'Copy', busy: 'Copied', report }, async () => {
+            await navigator.clipboard.writeText(url);
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+          });
+          return h('div', { class: 'address' }, h('strong', {}, url), copy);
+        }),
+      ),
+    ),
+  );
+  return help;
+};
+
+const homePage = ({ store, signal }) => {
+  const title = h('h1');
+  const text = h('p', { class: 'intro', role: 'status' });
+  const actions = h('div', { class: 'actions' });
+  const details = h('div', { class: 'sections' });
+  const { element, report } = createReport();
+  let shown;
+
+  const showDetails = async () => {
+    const [phone, storage] = await Promise.all([createPhoneHelp(report), call('getStorage')]);
+    if (!signal.aborted && shown === 'ready') {
+      details.replaceChildren(phone, h('section', {}, h('h2', {}, 'Storage'), createDriveMap(storage).element));
+    }
+  };
+  const start = () => actionButton({ label: shown === 'failed' ? 'Try again' : 'Start Immich', busy: 'Starting', kind: 'primary', report }, () => call('start'));
+  const show = ({ phase, detail }) => {
+    shown = phase;
+    title.textContent = PHASES[phase].title;
+    text.textContent = detail || PHASES[phase].text || '';
+    const buttons = {
+      ready: () => [
+        actionButton({ label: 'Open Immich', kind: 'primary', report }, () => call('openImmich')),
+        actionButton({ label: 'Stop', busy: 'Stopping', report }, () => call('stop')),
+      ],
+      stopped: () => [start()],
+      failed: () => [start()],
+    };
+    actions.replaceChildren(...(buttons[phase]?.() ?? []));
+    details.replaceChildren();
+    if (phase === 'ready') {
+      showDetails().catch((error) => report(error.message));
+    }
+  };
+  on('state', show, signal);
+  show(store.status.state);
+  return [title, text, actions, element, details];
+};
+
+const createSignIn = (onSignedIn) => {
+  const { element, report } = createReport();
+  const submit = h('button', { class: 'button primary', type: 'submit' }, 'Sign in');
+  const form = h(
+    'form',
+    { class: 'stack form' },
+    h('label', { class: 'field' }, h('span', {}, 'Email'), h('input', { name: 'email', type: 'email', required: true, autocomplete: 'off' })),
+    h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'password', type: 'password', required: true, autocomplete: 'off' })),
+    element,
+    h('div', { class: 'actions' }, submit),
+  );
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    report('');
+    try {
+      await call('signIn', Object.fromEntries(new FormData(form)));
+      onSignedIn();
+    } catch (error) {
+      report(error.message);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  return form;
+};
+
+const foldersPage = ({ signal }) => {
+  const intro = h('p', { class: 'intro' }, 'Immich shows these photos from where they are, without copying them.');
+  const content = h('div', { class: 'stack' });
+  const { element, report } = createReport();
+  let timer;
+  signal.addEventListener('abort', () => clearTimeout(timer));
+
+  const handle = (error) => {
+    if (error.code === 'SIGN_IN_REQUIRED') {
+      intro.textContent = 'Sign in as the admin to add or change photo folders.';
+      content.replaceChildren(createSignIn(refresh));
+    } else {
+      report(error.message);
+    }
+  };
+  const refresh = () => load().catch(handle);
+  const act = (action) => async () => {
+    await action();
+    await refresh();
+  };
+
+  const createFolder = ({ id, paths, photos, videos, bytes, readOnly, refreshedAt }) => {
+    const [path] = paths;
+    const isEmpty = photos + videos === 0;
+    return h(
+      'li',
+      { class: 'folder' },
+      h('div', { class: 'folder-head' }, h('strong', { class: 'path' }, path), h('button', { class: 'button quiet', type: 'button', onclick: () => call('openFolder', { path }) }, 'Show')),
+      h('p', { class: 'note' }, isEmpty ? (refreshedAt ? 'No photos found.' : 'Reading the folder.') : describePhotos({ photos, videos, bytes })),
+      checkbox({ label: 'Read-only', note: "Immich can show these photos but can't change or delete them.", checked: readOnly }, async (value, input) => {
+        report('');
+        if (!value) {
+          const isSure = await askFirst({
+            title: 'Let Immich change these files?',
+            text: `Deleting a photo in Immich will then also delete it from ${path}.`,
+            confirm: 'Allow changes',
+          });
+          if (!isSure) {
+            input.checked = true;
+            return;
+          }
+        }
+        await call('setFolderAccess', { id, readOnly: value }).catch((error) => {
+          input.checked = !value;
+          handle(error);
+        });
+      }),
+      h(
+        'div',
+        { class: 'actions' },
+        actionButton({ label: 'Look for new photos', busy: 'Starting', report }, act(() => call('scanFolder', { id }))),
+        actionButton({ label: 'Remove from Immich', report }, async () => {
+          const isSure = await askFirst({
+            title: 'Remove this folder from Immich?',
+            text: `The files stay in ${path}. Immich forgets their albums, faces and descriptions.`,
+            confirm: 'Remove',
+          });
+          if (isSure) {
+            await call('removeFolder', { id });
+            await refresh();
+          }
+        }),
+      ),
+    );
+  };
+
+  const load = async () => {
+    clearTimeout(timer);
+    const folders = await call('getFolders');
+    if (signal.aborted) {
+      return;
+    }
+    intro.textContent = 'Immich shows these photos from where they are, without copying them.';
+    const add = actionButton({ label: 'Add a folder', busy: 'Adding', kind: folders.length > 0 ? 'plain' : 'primary', report }, async () => {
+      const chosen = await call('pickFolder', { title: 'Choose a folder with photos', start: '' });
+      if (chosen) {
+        await call('addFolder', { path: chosen, readOnly: true });
+        await refresh();
+      }
+    });
+    content.replaceChildren(
+      folders.length > 0 ? h('ul', { class: 'folders' }, folders.map((folder) => createFolder(folder))) : h('p', {}, 'No folders yet. Add one that already has photos in it.'),
+      h('div', { class: 'actions' }, add),
+    );
+    if (folders.some(({ refreshedAt, photos, videos }) => !refreshedAt || photos + videos === 0)) {
+      timer = setTimeout(refresh, 5000);
+    }
+  };
+  refresh();
+  return [h('h1', {}, 'Photo folders'), intro, content, element];
+};
+
+const storagePage = ({ signal }) => {
+  const content = h('div', { class: 'stack' });
+  const { element, report } = createReport();
+  const load = async () => {
+    const storage = await call('getStorage');
+    if (signal.aborted) {
+      return;
+    }
+    let bytes = storage.limitBytes;
+    const save = actionButton({ label: 'Save limit', busy: 'Saving', kind: 'primary', disabled: true, report }, async () => {
+      await call('setStorageLimit', { bytes });
+      await load();
+    });
+    const control = createLimitControl(storage, bytes, (value) => {
+      bytes = value;
+      save.disabled = false;
+    });
+    content.replaceChildren(
+      h('div', { class: 'location' }, h('strong', { class: 'path' }, storage.path), actionButton({ label: 'Show', report }, () => call('openFolder', { path: storage.path }))),
+      control,
+      h('div', { class: 'actions' }, save),
+    );
+  };
+  load().catch((error) => report(error.message));
+  return [
+    h('h1', {}, 'Storage'),
+    h('p', { class: 'intro' }, 'New photos are saved in this folder. When they reach the limit, backups stop and nothing is deleted.'),
+    content,
+    element,
+  ];
+};
+
+const performancePage = ({ store }) => {
+  const { element, report } = createReport();
+  if (!store.assessment) {
+    return [h('h1', {}, 'Performance'), h('p', { class: 'intro' }, 'Immich is still checking this PC. Come back in a moment.')];
+  }
+  const resources = { ...store.status.resources };
+  const save = actionButton({ label: 'Save and restart Immich', busy: 'Restarting', kind: 'primary', disabled: true, report }, async () => {
+    await call('setResources', resources);
+    store.status.resources = { ...resources };
+    await call('restart');
+  });
+  return [
+    h('h1', {}, 'Performance'),
+    h('p', { class: 'intro' }, 'More makes importing faster. Less leaves more for your other programs.'),
+    performanceChoices(store.assessment, resources, () => {
+      save.disabled = false;
+    }),
+    h('div', { class: 'actions' }, save),
+    element,
+  ];
+};
+
+const backgroundPage = () => {
+  const content = h('div');
+  const { element, report } = createReport();
+  call('getBackground').then(
+    (background) =>
+      content.replaceChildren(
+        backgroundChoices(background, (changed) => {
+          report('');
+          call('setBackground', changed).catch((error) => report(error.message));
+        }),
+      ),
+    (error) => report(error.message),
+  );
+  return [
+    h('h1', {}, 'Background'),
+    h('p', { class: 'intro' }, 'Phones can only connect while Immich is running. Without the first option, closing the window stops it.'),
+    content,
+    element,
+  ];
+};
+
+export const PAGES = [
+  { name: 'Home', icon: 'home', render: homePage },
+  { name: 'Photo folders', icon: 'folder', render: foldersPage },
+  { name: 'Storage', icon: 'drive', render: storagePage },
+  { name: 'Performance', icon: 'speed', render: performancePage },
+  { name: 'Background', icon: 'background', render: backgroundPage },
+];

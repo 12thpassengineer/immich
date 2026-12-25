@@ -23,7 +23,12 @@ const hardware = {
   windows: { name: 'Windows', build: 26_100, is64Bit: true, isArm: false },
   processor: { name: 'Processor', cores: 4, threads: 4, hasSse42: true },
   memory: { installedMb: 16_384, usableMb: 16_200 },
-  drives: [{ root: 'C:\\', freeBytes: 50 * GIB, isSolidState: true, isSystem: true }],
+  drives: [
+    { root: 'C:\\', freeBytes: 50 * GIB, isSolidState: true, isSystem: true, isRemovable: false },
+    { root: 'D:\\', freeBytes: 90 * GIB, isSolidState: true, isSystem: false, isRemovable: false },
+    { root: 'E:\\', freeBytes: 900 * GIB, isSolidState: false, isSystem: false, isRemovable: true },
+  ],
+  userFolder: 'C:\\Users\\Someone',
   graphics: [{ id: 'nvidia', index: 0, name: 'Not here', vendorId: 0x10de, memoryMb: 8192, isDedicated: true }],
 };
 
@@ -72,6 +77,8 @@ await assert.rejects(engine.call('checkFolder', { path: 'C:\\' }), /not the whol
 await assert.rejects(engine.call('checkFolder', { path: 'C:\\Windows\\Web' }), /belongs to Windows/);
 await assert.rejects(engine.call('checkFolder', { path: path.join(mapped, 'missing') }), /does not exist/);
 
+assert.equal((await engine.call('suggestLocation', { folders: [] })).path, 'D:\\Immich', 'the drive with the most space');
+assert.equal((await engine.call('suggestLocation', { folders: ['C:\\Users\\Someone\\Pictures'] })).path, 'C:\\Users\\Someone\\Immich');
 const location = await engine.call('describeLocation', { path: mediaLocation });
 assert.equal(location.suggestedBytes, Math.round(location.drive.freeBytes * 0.8), '80% of the free space');
 const setup = {

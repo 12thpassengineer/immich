@@ -1,12 +1,14 @@
 // Decides whether this PC can run Immich, and how much of it Immich may use.
 // The minimums come from https://docs.immich.app/install/requirements, plus what Windows needs for itself.
+import path from 'node:path';
+
 const GIB = 1024 ** 3;
 
 const gigabytes = (bytes) => `${Math.floor(bytes / GIB)} GB`;
 
 const checkWindows = ({ name, build, is64Bit, isArm }) => {
   const value = `${name}, build ${build}`;
-  const need = 'Windows 10 (1903) or later, 64-bit';
+  const need = 'Windows 10 or 11, 64-bit';
   if (!is64Bit || build < 18_362) {
     return { value, need, status: 'bad', note: 'Update Windows, then check again.' };
   }
@@ -101,6 +103,14 @@ export const assess = (hardware, graphics) => {
       ? 'limited'
       : 'ready';
   return { verdict, rows, limits: getLimits(hardware) };
+};
+
+/** Beside the photos already on this PC, or else on the drive with the most free space. */
+export const suggestLocation = ({ drives, userFolder }, folders) => {
+  const roots = folders.map((folder) => path.parse(folder).root.toLowerCase());
+  const usable = drives.filter(({ isRemovable }) => !isRemovable).toSorted((a, b) => b.freeBytes - a.freeBytes);
+  const drive = usable.find(({ root }) => roots.includes(root.toLowerCase())) ?? usable[0];
+  return drive.isSystem ? path.join(userFolder, 'Immich') : path.join(drive.root, 'Immich');
 };
 
 /** Shares the memory and processor threads the user allows between the programs Immich is made of. */
