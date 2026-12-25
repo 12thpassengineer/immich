@@ -77,6 +77,7 @@ const getPrograms = () =>
     powershell(`ConvertTo-Json -Compress @(Get-Process | Where-Object { $_.Path -like '${app}\\*' -and $_.Path -ne '${program}' } |
       ForEach-Object { @{ name = $_.Name; affinity = [long]$_.ProcessorAffinity; priority = "$($_.PriorityClass)" } })`) || '[]',
   );
+const isComplete = (programs) => ['node', 'postgres', 'valkey-server'].every((name) => programs.some((program) => program.name === name));
 const countBits = (value) => value.toString(2).replaceAll('0', '').length;
 const ping = () =>
   fetch('http://127.0.0.1:2283/api/server/ping').then(
@@ -141,14 +142,15 @@ ok('a folder chosen in the Windows dialog is counted, and is read-only');
 await checkLayout(page, 'Your photos');
 await page.getByRole('button', { name: 'Continue' }).click();
 
-const limit = page.getByRole('slider', { name: 'Limit for new photos' });
-await limit.waitFor();
-assert.match(await limit.getAttribute('aria-valuetext'), /, (79|80|81)% of the free space$/);
+// These follow the window: closing and opening it again makes a new page.
+const getLimit = () => page.getByRole('slider', { name: 'Limit for new photos' });
+await getLimit().waitFor();
+assert.match(await getLimit().getAttribute('aria-valuetext'), /, (79|80|81)% of the free space$/);
 await page.getByRole('button', { name: 'Change' }).click();
 await chooseFolder('Choose where to save new photos', mediaLocation);
 await page.getByText(mediaLocation, { exact: true }).waitFor();
-await limit.fill('3');
-assert.match(await limit.getAttribute('aria-valuetext'), /^3 GB, /);
+await getLimit().fill('3');
+assert.match(await getLimit().getAttribute('aria-valuetext'), /^3 GB, /);
 await checkLayout(page, 'New photos');
 await page.getByRole('button', { name: 'Continue' }).click();
 
@@ -157,12 +159,12 @@ await page.getByRole('slider', { name: 'Memory' }).fill('4');
 await checkLayout(page, 'Performance');
 await page.getByRole('button', { name: 'Continue' }).click();
 
-const keepRunning = page.getByRole('checkbox', { name: 'Keep running when I close the window' });
-const startWithWindows = page.getByRole('checkbox', { name: 'Start Immich when I sign in to Windows' });
-assert.deepEqual([await keepRunning.isChecked(), await startWithWindows.isChecked()], [false, false], 'off unless chosen');
+const getKeepRunning = () => page.getByRole('checkbox', { name: 'Keep running when I close the window' });
+const getStartWithWindows = () => page.getByRole('checkbox', { name: 'Start Immich when I sign in to Windows' });
+assert.deepEqual([await getKeepRunning().isChecked(), await getStartWithWindows().isChecked()], [false, false], 'off unless chosen');
 await page.getByText('it can use the processor, memory and graphics card').waitFor();
-await keepRunning.check();
-await startWithWindows.check();
+await getKeepRunning().check();
+await getStartWithWindows().check();
 ok('every step of the setup works');
 if (isSetupOnly) {
   closeWindow();
@@ -185,7 +187,7 @@ ok('setup finishes with Immich running');
 // limits
 const programs = getPrograms();
 console.log(`     ${[...new Set(programs.map(({ name }) => name))].join(', ')}`);
-assert.ok(['node', 'postgres', 'valkey-server'].every((name) => programs.some((other) => other.name === name)));
+assert.ok(isComplete(programs));
 for (const { name, affinity, priority } of programs) {
   assert.deepEqual([countBits(affinity), priority], [2, 'BelowNormal'], name);
 }
@@ -236,21 +238,24 @@ ok('it keeps running in the tray, and opening it again brings the window back');
 await page.getByRole('button', { name: 'Performance' }).click();
 await page.getByRole('slider', { name: 'Processor' }).fill('3');
 await page.getByRole('button', { name: 'Save and restart Immich' }).click();
-await until('the restart', async () => (await ping()) && getPrograms().every(({ affinity }) => countBits(affinity) === 3));
+await until('the restart', async () => {
+  const running = getPrograms();
+  return isComplete(running) && running.every(({ affinity }) => countBits(affinity) === 3) && (await ping());
+});
 ok('new limits apply after a restart');
 
 await page.getByRole('button', { name: 'Storage' }).click();
-await limit.waitFor();
-await limit.fill('4');
+await getLimit().waitFor();
+await getLimit().fill('4');
 await page.getByRole('button', { name: 'Save limit' }).click();
-await until('the new limit', async () => (await limit.getAttribute('aria-valuetext'))?.startsWith('4 GB') && (await page.getByRole('button', { name: 'Save limit' }).isDisabled()));
+await until('the new limit', async () => (await getLimit().getAttribute('aria-valuetext'))?.startsWith('4 GB') && (await page.getByRole('button', { name: 'Save limit' }).isDisabled()));
 await checkLayout(page, 'Storage');
 ok('the storage limit can be changed while Immich runs');
 
 await page.getByRole('button', { name: 'Background' }).click();
-await startWithWindows.uncheck();
+await getStartWithWindows().uncheck();
 await until('the startup entry to go', () => startupEntry() === '');
-await keepRunning.uncheck();
+await getKeepRunning().uncheck();
 await sleep(500);
 ok('starting with Windows can be turned off again');
 
