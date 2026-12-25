@@ -19,6 +19,9 @@ const RECOVERY_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const RECOVERY_LENGTH = 32;
 const PREFERRED_LETTERS = [...'VWXYZUTSRQPONMLKJIHGFED'];
 const LEAST_PASSWORD_LENGTH = 8;
+// The vault program loses a request that comes while it is still starting, and then never answers.
+const STARTING_PAUSES_MS = [1000, 3000, 8000];
+const MOUNT_TIMEOUT_MS = 10_000;
 
 export const VAULT_FOLDER = 'vault';
 
@@ -205,7 +208,7 @@ export class Vault {
   }
 
   #ask(...args) {
-    return run(this.#control, args, { windowsHide: true, timeout: 60_000, encoding: 'utf16le' });
+    return run(this.#control, args, { windowsHide: true, timeout: MOUNT_TIMEOUT_MS, encoding: 'utf16le' });
   }
 
   /** Mounts the vault and waits until its files are really there. Returns why it didn't work, or nothing. */
@@ -246,13 +249,16 @@ export class Vault {
       throw new Error('Every drive letter is in use. Disconnect a drive, then try again.');
     }
     // The same letter as last time, so Immich doesn't have to update the paths it stored.
-    const letters = [...new Set([...free.filter((letter) => letter === this.#details.letter), ...free])].slice(0, 3);
+    const letters = [...new Set([...free.filter((letter) => letter === this.#details.letter), ...free])];
 
     let child;
     let letter;
-    for (const candidate of letters) {
+    for (const [index, pause] of STARTING_PAUSES_MS.entries()) {
+      // Another letter only for the last try, in case something is wrong with the first.
+      const candidate = letters[index < 2 ? 0 : 1] ?? letters[0];
       child = spawn(this.#program, ['--tray'], { stdio: 'ignore', windowsHide: true });
       child.once('error', () => {});
+      await sleep(pause);
       const reason = await this.#mount(key, candidate);
       if (!reason) {
         letter = candidate;
@@ -295,8 +301,12 @@ export class Vault {
     }
     if (child && child.exitCode === null) {
       const exited = new Promise((resolve) => child.once('exit', resolve));
-      child.kill();
-      await exited;
+      await this.#ask('--exit').catch(() => {});
+      await Promise.race([exited, sleep(3000)]);
+      if (child.exitCode === null) {
+        child.kill();
+        await exited;
+      }
     }
   }
 
