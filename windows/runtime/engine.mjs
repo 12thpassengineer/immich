@@ -12,7 +12,7 @@ import { analyseFolder, findMediaLocationProblem, findPhotoFolderProblem, getDri
 import { getGraphicsEnv, testGraphics } from './graphics.mjs';
 import { Home, getSystemFolder, hasLibrary, measureFolder } from './home.mjs';
 import { ImmichClient, SignInRequired } from './immich.mjs';
-import { assess, pickGraphics, planResources, suggestLocation } from './machine.mjs';
+import { assess, pickGraphics, planResources, resolveResources, suggestLocation } from './machine.mjs';
 import { planDailyWork } from './schedule.mjs';
 import { Services, isPortFree } from './services.mjs';
 import { RESERVED_BYTES, Settings } from './settings.mjs';
@@ -175,7 +175,14 @@ const getFolders = async () => {
   return folders.map((folder) => ({ ...folder, readOnly: folder.paths.every((item) => isReadOnly(item)) }));
 };
 
-const applyLimits = ({ cpus, memoryMb }) => channel.ask('applyLimits', { cpus, memoryMb });
+const isPercent = (value) => Number.isInteger(value) && value >= 10 && value <= 100;
+
+const checkResources = ({ cpuPercent, memoryPercent, graphicsPercent, graphics: chosen }) => {
+  if (![cpuPercent, memoryPercent, graphicsPercent].every((value) => isPercent(value))) {
+    throw new Error('Choose between 10% and 100%.');
+  }
+  return { cpuPercent, memoryPercent, graphicsPercent, graphics: chosen };
+};
 
 const start = async () => {
   await findFolder();
@@ -184,15 +191,16 @@ const start = async () => {
     throw new Error(findProblem);
   }
   const { port, mediaLocation, resources, lastNightlyAt } = settings.values;
-  await applyLimits(resources);
   const chosen = graphics.find(({ id, works }) => works && id === resources.graphics);
+  const { cpus, memoryMb } = resolveResources(resources);
+  await channel.ask('applyLimits', { cpuPercent: resources.cpuPercent, memoryMb, graphicsPercent: chosen ? resources.graphicsPercent : 100 });
   const { env, nightlyAt } = await planDailyWork({ mediaLocation, lastNightlyAt });
   await services.start({
     port,
     mediaLocation,
     policyFile: settings.policyFile,
     secrets: await settings.loadSecrets(services.databaseFolder),
-    plan: planResources(resources),
+    plan: planResources({ cpus, memoryMb }),
     env: {
       ...env,
       ...getGraphicsEnv(chosen, graphics),
@@ -316,7 +324,7 @@ const methods = {
       setupComplete: true,
       mediaLocation: location,
       storageLimitBytes,
-      resources,
+      resources: checkResources(resources),
       pendingFolders: folders,
       port,
     });
@@ -408,8 +416,8 @@ const methods = {
     await settings.update({ storageLimitBytes: bytes });
   },
 
-  setResources: async ({ cpus, memoryMb, graphics: chosen }) => {
-    await settings.update({ resources: { cpus, memoryMb, graphics: chosen } });
+  setResources: async (resources) => {
+    await settings.update({ resources: checkResources(resources) });
   },
 
   getAddresses,

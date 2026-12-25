@@ -308,6 +308,7 @@ jobs:
           New-Item -ItemType Directory "$app\node", "$env:RUNNER_TEMP\samples", "$env:RUNNER_TEMP\work" | Out-Null
           Copy-Item (Get-Command node).Source "$app\node"
           Copy-Item design\immich-logo.png "$env:RUNNER_TEMP\samples\plain.jpg"
+          windows\checks\limits.ps1
           npm install --prefix "$env:RUNNER_TEMP\tools" --no-audit --no-fund playwright-core@1.57.0
           node windows/checks/window.mjs $app "$env:RUNNER_TEMP\work" "$env:RUNNER_TEMP\samples" "$env:RUNNER_TEMP\tools" --setup-only
       - name: Show why it failed
@@ -387,7 +388,7 @@ jobs:
           [System.Drawing.Graphics]::FromImage($image).Clear([System.Drawing.Color]::SteelBlue)
           $image.Save("$samples\plain.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
           foreach ($file in 'formats/heic/IMG_2682.heic', 'formats/avif/8bit-sRGB.avif', 'formats/raw/Canon/EOS_30D.CR2') {
-            Invoke-WebRequest "https://raw.githubusercontent.com/immich-app/test-assets/main/$file" -OutFile "$samples\$(Split-Path $file -Leaf)"
+            Invoke-WebRequest "https://raw.githubusercontent.com/immich-app/test-assets/main/$file" -OutFile "$samples\$(Split-Path $file -Leaf)" -MaximumRetryCount 6 -RetryIntervalSec 10
           }
       - name: Use the engine
         id: engine

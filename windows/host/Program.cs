@@ -59,6 +59,7 @@ internal sealed class ImmichApp : ApplicationContext
     private readonly SynchronizationContext _ui;
     private readonly Preferences _preferences;
     private readonly JobObject _job = new();
+    private readonly GraphicsLimit _graphicsLimit;
     private readonly NotifyIcon _tray;
     private readonly Engine _engine;
     private Task<object>? _hardware;
@@ -79,6 +80,7 @@ internal sealed class ImmichApp : ApplicationContext
             _ui = SynchronizationContext.Current;
         }
 
+        _graphicsLimit = new GraphicsLimit(_job);
         _tray = CreateTrayIcon();
         ThreadPool.RegisterWaitForSingleObject(showRequest, (_, _) => _ui.Post(_ => ShowWindow(), null), null, -1, false);
         SystemEvents.SessionEnding += OnSessionEnding;
@@ -248,7 +250,12 @@ internal sealed class ImmichApp : ApplicationContext
         {
             throw new InvalidOperationException($"Unknown request: {method}");
         }
-        _job.SetLimits(Convert.ToInt32(parameters.Get("cpus")), Convert.ToInt64(parameters.Get("memoryMb")) * 1024 * 1024);
+        var cpuPercent = Convert.ToInt32(parameters.Get("cpuPercent"));
+        var memoryMb = Convert.ToInt64(parameters.Get("memoryMb"));
+        var graphicsPercent = Convert.ToInt32(parameters.Get("graphicsPercent"));
+        _job.SetLimits(cpuPercent, memoryMb * 1024 * 1024);
+        _graphicsLimit.Set(graphicsPercent);
+        Log.Trace($"limits: processor {cpuPercent}%, memory {memoryMb} MB, graphics card {graphicsPercent}%");
         return null;
     }
 
@@ -364,6 +371,7 @@ internal sealed class ImmichApp : ApplicationContext
         SystemEvents.SessionEnding -= OnSessionEnding;
         _tray.Visible = false;
         _tray.Dispose();
+        _graphicsLimit.Dispose();
         _job.Dispose();
         ExitThread();
     }

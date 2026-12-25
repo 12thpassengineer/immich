@@ -21,7 +21,7 @@ const verdict = query.get('pc') ?? 'ready';
 const assessment = {
   verdict,
   rows: rows[verdict],
-  limits: { cpus: { least: 2, most: 16, suggested: 8 }, memoryGb: { least: 4, most: 30, suggested: 8, total: 32 } },
+  limits: { cpu: { least: 20, most: 100, suggested: 50, threads: 16 }, memory: { least: 15, most: 90, suggested: 50, totalGb: 31.7 }, graphics: { least: 20, most: 100, suggested: 80 } },
   graphics: [
     { id: 'nvidia', name: 'NVIDIA GeForce RTX 4060 Laptop GPU', works: true, isDedicated: true },
     { id: 'intel', name: 'Intel UHD Graphics', works: false, reason: 'Its driver is missing or too old.', isDedicated: false },
@@ -75,7 +75,7 @@ const requireAdmin = () => {
 };
 
 const answers = {
-  load: () => ({ isLocked: isLocked(), isLockWanted, admin, setupComplete: isSetUp, state, hasAdmin: isSetUp || undefined, resources: { cpus: 8, memoryMb: 8192, graphics: 'nvidia' }, assessment: undefined }),
+  load: () => ({ isLocked: isLocked(), isLockWanted, admin, setupComplete: isSetUp, state, hasAdmin: isSetUp || undefined, resources: { cpuPercent: 50, memoryPercent: 50, graphicsPercent: 80, graphics: 'nvidia' }, assessment: undefined }),
   getHardware: () => ({}),
   assess: async () => {
     await wait(700);

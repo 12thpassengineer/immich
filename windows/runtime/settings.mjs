@@ -19,7 +19,8 @@ const defaults = {
   writableFolders: [],
   // Chosen during setup, and added once there is an admin to add them.
   pendingFolders: [],
-  resources: { cpus: 0, memoryMb: 0, graphics: null },
+  // Shares of this PC, in percent.
+  resources: { cpuPercent: 50, memoryPercent: 50, graphicsPercent: 80, graphics: null },
   lastNightlyAt: 0,
   // Whether seeing and changing the settings needs the admin's sign-in.
   isLocked: true,
@@ -56,6 +57,10 @@ export class Settings {
   async load() {
     if (existsSync(this.#file)) {
       this.values = { ...structuredClone(defaults), ...(await readJson(this.#file)) };
+      if (!this.values.resources.cpuPercent) {
+        // An earlier version counted processor threads and gigabytes.
+        this.values.resources = { ...defaults.resources, graphics: this.values.resources.graphics };
+      }
     }
   }
 

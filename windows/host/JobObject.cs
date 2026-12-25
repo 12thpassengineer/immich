@@ -11,7 +11,11 @@ namespace ImmichForWindows;
 /// </summary>
 internal sealed class JobObject : IDisposable
 {
+    private const int BasicProcessIdList = 3;
     private const int ExtendedLimitInformation = 9;
+    private const int CpuRateControlInformation = 15;
+    private const uint CpuRateEnable = 0x1;
+    private const uint CpuRateHardCap = 0x4;
     private const uint LimitAffinity = 0x10;
     private const uint LimitPriorityClass = 0x20;
     private const uint LimitJobMemory = 0x200;
@@ -39,22 +43,52 @@ internal sealed class JobObject : IDisposable
         }
     }
 
-    /// <summary>Allows the first <paramref name="cpus"/> processor threads and this much memory in total.</summary>
-    public void SetLimits(int cpus, long memoryBytes)
+    /// <summary>Allows this share of the whole processor, over all of its threads, and this much memory in total.</summary>
+    public void SetLimits(int cpuPercent, long memoryBytes)
     {
         var limits = new ExtendedLimits();
         limits.Basic.LimitFlags = LimitJobMemory;
         limits.JobMemoryLimit = new UIntPtr((ulong)memoryBytes);
 
-        using var self = Process.GetCurrentProcess();
-        if (GetProcessAffinityMask(self.Handle, out _, out var available))
+        // Windows counts in hundredths of a percent.
+        var rate = new CpuRate { ControlFlags = CpuRateEnable | CpuRateHardCap, Rate = (uint)Math.Max(1, Math.Min(100, cpuPercent)) * 100 };
+        if (!SetInformationJobObject(_handle, CpuRateControlInformation, ref rate, Marshal.SizeOf(rate)))
         {
-            limits.Basic.LimitFlags |= LimitAffinity;
-            limits.Basic.Affinity = new UIntPtr(TakeLowestBits(available.ToUInt64(), cpus));
+            // Some Remote Desktop servers don't allow it. Fewer threads then come close to the same share.
+            using var self = Process.GetCurrentProcess();
+            if (GetProcessAffinityMask(self.Handle, out _, out var available))
+            {
+                limits.Basic.LimitFlags |= LimitAffinity;
+                limits.Basic.Affinity = new UIntPtr(TakeLowestBits(available.ToUInt64(), Math.Max(1, Environment.ProcessorCount * cpuPercent / 100)));
+            }
         }
         Apply(limits);
     }
 
+    /// <summary>Every program in here now.</summary>
+    public int[] GetProcessIds()
+    {
+        const int most = 1024;
+        var size = 8 + most * IntPtr.Size;
+        var buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            if (!QueryInformationJobObject(_handle, BasicProcessIdList, buffer, size, IntPtr.Zero))
+            {
+                return Array.Empty<int>();
+            }
+            var ids = new int[Marshal.ReadInt32(buffer, 4)];
+            for (var index = 0; index < ids.Length; index++)
+            {
+                ids[index] = (int)Marshal.ReadIntPtr(buffer, 8 + index * IntPtr.Size);
+            }
+            return ids;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
     private static ulong TakeLowestBits(ulong available, int count)
     {
         ulong taken = 0;
@@ -118,6 +152,19 @@ internal sealed class JobObject : IDisposable
         public UIntPtr PeakProcessMemoryUsed;
         public UIntPtr PeakJobMemoryUsed;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CpuRate
+    {
+        public uint ControlFlags;
+        public uint Rate;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(IntPtr job, int kind, ref CpuRate rate, int size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(IntPtr job, int kind, IntPtr information, int size, IntPtr returned);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern IntPtr CreateJobObject(IntPtr attributes, string? name);

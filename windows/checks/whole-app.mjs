@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { totalmem } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createApi, startEngine, until } from './engine-client.mjs';
@@ -90,13 +91,15 @@ assert.equal(location.suggestedBytes, Math.round(location.drive.freeBytes * 0.8)
 const setup = {
   mediaLocation,
   storageLimitBytes: location.suggestedBytes,
-  resources: { cpus: 2, memoryMb: 4096, graphics: null },
+  resources: { cpuPercent: 50, memoryPercent: 40, graphicsPercent: 80, graphics: null },
   folders: [{ path: mapped, readOnly: true }],
 };
 await assert.rejects(engine.call('completeSetup', { ...setup, storageLimitBytes: location.mostBytes + 1 }), /limit/);
 await engine.call('completeSetup', setup);
 await engine.call('start');
-assert.deepEqual(engine.limits.at(-1), { cpus: 2, memoryMb: 4096 });
+const { memoryMb, ...shares } = engine.limits.at(-1);
+assert.deepEqual(shares, { cpuPercent: 50, graphicsPercent: 100 }, 'without a graphics card there is nothing to limit');
+assert.ok(Math.abs(memoryMb - (totalmem() / 1024 ** 2) * 0.4) < 2);
 const { url, hasAdmin } = await engine.call('load');
 assert.equal(hasAdmin, false);
 ok(`set up and running at ${url}`);
@@ -146,7 +149,7 @@ await assert.rejects(engine.call('getFolders'), { code: 'SIGN_IN_REQUIRED' });
 const lockedMethods = {
   getStorage: {},
   setStorageLimit: { bytes: 5 * GIB },
-  setResources: { cpus: 4, memoryMb: 8192, graphics: null },
+  setResources: { cpuPercent: 90, memoryPercent: 90, graphicsPercent: 90, graphics: null },
   restart: {},
   completeSetup: { ...setup, mediaLocation: path.join(work, 'Elsewhere') },
   describeLocation: { path: work },

@@ -1,5 +1,6 @@
 // Decides whether this PC can run Immich, and how much of it Immich may use.
 // The minimums come from https://docs.immich.app/install/requirements, plus what Windows needs for itself.
+import { availableParallelism, totalmem } from 'node:os';
 import path from 'node:path';
 
 const GIB = 1024 ** 3;
@@ -81,17 +82,27 @@ export const pickGraphics = (graphics) =>
     .filter(({ works }) => works)
     .toSorted((a, b) => Number(b.isDedicated) - Number(a.isDedicated) || b.memoryMb - a.memoryMb)[0];
 
+/** Below this Immich itself runs out of memory. */
+const getLeastMemoryMb = (totalMb) => (totalMb < 7.5 * 1024 ? 3 : 4) * 1024;
+
+/** The shares of this PC the user can choose from, in percent. */
 export const getLimits = ({ processor, memory }) => {
-  const totalGb = Math.floor(memory.usableMb / 1024 + 0.5);
-  const least = totalGb < 8 ? 3 : 4;
-  const most = Math.max(least, totalGb - 2);
-  const suggested = Math.min(most, Math.max(least, Math.min(8, Math.round(totalGb * 0.375))));
+  const least = Math.min(75, Math.ceil((getLeastMemoryMb(memory.usableMb) / memory.usableMb) * 20) * 5);
   return {
-    cpus: { least: Math.min(2, processor.threads), most: processor.threads, suggested: Math.max(2, Math.ceil(processor.threads / 2)) },
-    memoryGb: { least, most, suggested, total: totalGb },
+    cpu: { least: 20, most: 100, suggested: 50, threads: processor.threads },
+    memory: { least, most: 90, suggested: Math.max(least, 50), totalGb: memory.usableMb / 1024 },
+    graphics: { least: 20, most: 100, suggested: 80 },
   };
 };
 
+/** What the chosen shares come to on this PC. */
+export const resolveResources = ({ cpuPercent, memoryPercent }) => {
+  const totalMb = totalmem() / 1024 ** 2;
+  return {
+    cpus: Math.max(2, Math.round((availableParallelism() * cpuPercent) / 100)),
+    memoryMb: Math.round(Math.max(getLeastMemoryMb(totalMb), (totalMb * memoryPercent) / 100)),
+  };
+};
 export const assess = (hardware, graphics) => {
   // Where Immich would suggest to keep its folder.
   const [drive] = hardware.drives.filter(({ isRemovable }) => !isRemovable).toSorted((a, b) => b.freeBytes - a.freeBytes);

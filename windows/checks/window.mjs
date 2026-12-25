@@ -3,7 +3,7 @@
 // Usage: node window.mjs <app folder> <work folder> <folder with sample photos> <folder with playwright-core> [--setup-only]
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFile, mkdir, readdir } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -78,7 +78,11 @@ const getPrograms = () =>
       ForEach-Object { @{ name = $_.Name; affinity = [long]$_.ProcessorAffinity; priority = "$($_.PriorityClass)" } })`) || '[]',
   );
 const isComplete = (programs) => ['node', 'postgres', 'valkey-server'].every((name) => programs.some((program) => program.name === name));
-const countBits = (value) => value.toString(2).replaceAll('0', '').length;
+const getLimits = async () => {
+  const folders = [path.join(work, 'Window data'), path.join(mediaLocation, 'system')];
+  const logs = await Promise.all(folders.map((folder) => readFile(path.join(folder, 'logs', 'window.log'), 'utf8').catch(() => '')));
+  return logs.join('').match(/limits: .*/g)?.at(-1).trim();
+};
 const ping = () =>
   fetch('http://127.0.0.1:2283/api/server/ping').then(
     (response) => response.ok,
@@ -154,8 +158,8 @@ assert.match(await getLimit().getAttribute('aria-valuetext'), /^3 GB, /);
 await checkLayout(page, 'New photos');
 await page.getByRole('button', { name: 'Continue' }).click();
 
-await page.getByRole('slider', { name: 'Processor' }).fill('2');
-await page.getByRole('slider', { name: 'Memory' }).fill('4');
+await page.getByRole('slider', { name: 'Processor' }).fill('40');
+await page.getByRole('slider', { name: 'Memory' }).fill('45');
 await checkLayout(page, 'Performance');
 await page.getByRole('button', { name: 'Continue' }).click();
 
@@ -188,10 +192,11 @@ ok('setup finishes with Immich running');
 const programs = getPrograms();
 console.log(`     ${[...new Set(programs.map(({ name }) => name))].join(', ')}`);
 assert.ok(isComplete(programs));
-for (const { name, affinity, priority } of programs) {
-  assert.deepEqual([countBits(affinity), priority], [2, 'BelowNormal'], name);
+for (const { name, priority } of programs) {
+  assert.equal(priority, 'BelowNormal', name);
 }
-ok('Windows limits every part of Immich to 2 processor threads, at a lower priority');
+assert.match(await getLimits(), /processor 40%, memory \d+ MB, graphics card 100%/);
+ok('Windows is given the chosen limits, and every part of Immich runs at a lower priority');
 
 // the folder from setup
 await page.getByRole('button', { name: 'Photo folders' }).click();
@@ -252,11 +257,10 @@ ok('settings are locked again once the window has been closed');
 
 // changing the limits later
 await page.getByRole('button', { name: 'Performance' }).click();
-await page.getByRole('slider', { name: 'Processor' }).fill('3');
+await page.getByRole('slider', { name: 'Processor' }).fill('60');
 await page.getByRole('button', { name: 'Save and restart Immich' }).click();
 await until('the restart', async () => {
-  const running = getPrograms();
-  return isComplete(running) && running.every(({ affinity }) => countBits(affinity) === 3) && (await ping());
+  return /processor 60%/.test(await getLimits()) && isComplete(getPrograms()) && (await ping());
 });
 ok('new limits apply after a restart');
 

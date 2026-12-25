@@ -9,30 +9,45 @@ export const performanceChoices = ({ limits, graphics }, resources, onChange = (
     Object.assign(resources, patch);
     onChange();
   };
+  const least = (part, value) => Math.min(part.most, Math.max(part.least, value));
+  const card = h(
+    'div',
+    {},
+    slider(
+      {
+        label: 'Graphics card limit',
+        ...limits.graphics,
+        step: 5,
+        value: resources.graphicsPercent,
+        describe: (value) => (value === 100 ? 'No limit' : `At most ${value}%`),
+      },
+      (graphicsPercent) => change({ graphicsPercent }),
+    ),
+  );
+  card.hidden = !resources.graphics;
   return h(
     'div',
     { class: 'stack' },
     slider(
       {
         label: 'Processor',
-        least: limits.cpus.least,
-        most: limits.cpus.most,
-        value: resources.cpus,
-        describe: (value) => `${value} of ${count(limits.cpus.most, 'thread', 'threads')}`,
+        ...limits.cpu,
+        step: 5,
+        value: least(limits.cpu, resources.cpuPercent),
+        describe: (value) => `At most ${value}%, spread over ${count(limits.cpu.threads, 'thread', 'threads')}`,
       },
-      (cpus) => change({ cpus }),
+      (cpuPercent) => change({ cpuPercent }),
     ),
     slider(
       {
         label: 'Memory',
-        least: limits.memoryGb.least,
-        most: limits.memoryGb.most,
-        value: Math.round(resources.memoryMb / 1024),
-        describe: (value) => `${value} of ${limits.memoryGb.total} GB`,
+        ...limits.memory,
+        step: 5,
+        value: least(limits.memory, resources.memoryPercent),
+        describe: (value) => `At most ${value}%, ${((limits.memory.totalGb * value) / 100).toFixed(1)} of ${limits.memory.totalGb.toFixed(1)} GB`,
       },
-      (gigabytes) => change({ memoryMb: gigabytes * 1024 }),
-    ),
-    radios(
+      (memoryPercent) => change({ memoryPercent }),
+    ),    radios(
       {
         name: 'graphics',
         legend: 'Graphics card for converting videos',
@@ -47,14 +62,19 @@ export const performanceChoices = ({ limits, graphics }, resources, onChange = (
           { value: NO_GRAPHICS, label: 'No graphics card', note: 'The processor converts videos, which takes longer' },
         ],
       },
-      (value) => change({ graphics: value === NO_GRAPHICS ? null : value }),
+      (value) => {
+        card.hidden = value === NO_GRAPHICS;
+        change({ graphics: value === NO_GRAPHICS ? null : value });
+      },
     ),
+    card,
   );
 };
 
 export const getSuggestedResources = ({ limits, suggestedGraphics }) => ({
-  cpus: limits.cpus.suggested,
-  memoryMb: limits.memoryGb.suggested * 1024,
+  cpuPercent: limits.cpu.suggested,
+  memoryPercent: limits.memory.suggested,
+  graphicsPercent: limits.graphics.suggested,
   graphics: suggestedGraphics,
 });
 
