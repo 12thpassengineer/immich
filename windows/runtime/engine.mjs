@@ -124,18 +124,28 @@ const openVault = async () => {
 };
 
 let usage;
+let progress = [];
 /** What Immich uses now, beside what it may use. */
 const describeUsage = () => {
   if (!usage) {
     return;
   }
   const { cpuPercent, memoryPercent, graphicsPercent, graphics: chosen } = settings.values.resources;
-  return { ...usage, cpuLimitPercent: cpuPercent, memoryLimitPercent: memoryPercent, graphicsLimitPercent: chosen ? graphicsPercent : null };
+  return { ...usage, progress: services.isReady ? progress : [], cpuLimitPercent: cpuPercent, memoryLimitPercent: memoryPercent, graphicsLimitPercent: chosen ? graphicsPercent : null };
 };
 
 // Immich's server asks here for the numbers it shows to the admin. Only programs that know the secret get an answer.
 const usageSecret = randomBytes(24).toString('hex');
-const usageServer = createServer((request, response) => {
+const usageServer = createServer(async (request, response) => {
+  if (request.url === `/${usageSecret}` && request.method === 'POST') {
+    try {
+      progress = JSON.parse(Buffer.concat(await request.toArray()).toString('utf8'));
+    } catch {
+      // the next one comes in two seconds
+    }
+    response.writeHead(204).end();
+    return;
+  }
   const isAllowed = request.url === `/${usageSecret}` && usage;
   response.writeHead(isAllowed ? 200 : 404, { 'content-type': 'application/json' }).end(isAllowed ? JSON.stringify(describeUsage()) : '{}');
 });

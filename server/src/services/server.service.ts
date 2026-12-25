@@ -4,6 +4,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent } from 'src/decorators.js';
 import { LicenseKeyDto, LicenseResponseDto } from 'src/dtos/license.dto.js';
 import {
+  HostProgress,
   HostUsageResponseDto,
   ServerAboutResponseDto,
   ServerApkLinksDto,
@@ -16,7 +17,7 @@ import {
   UsageByUserDto,
   parseHostUsage,
 } from 'src/dtos/server.dto.js';
-import { StorageFolder, SystemMetadataKey } from 'src/enum.js';
+import { ImmichWorker, QueueName, StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import { UserStatsQueryResponse } from 'src/repositories/user.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -29,9 +30,55 @@ import {
   isOcrEnabled,
   isSmartSearchEnabled,
 } from 'src/utils/misc.js';
+import { ProgressTracker } from 'src/utils/progress.js';
+
+const PROGRESS_INTERVAL_MS = 2000;
+const PROGRESS_QUEUES: Record<HostProgress['name'], QueueName> = {
+  imports: QueueName.MetadataExtraction,
+  thumbnails: QueueName.ThumbnailGeneration,
+  videos: QueueName.VideoConversion,
+};
 
 @Injectable()
 export class ServerService extends BaseService {
+  private progressTracker = new ProgressTracker();
+  private progressTimer?: NodeJS.Timeout;
+
+  @OnEvent({ name: 'AppBootstrap', workers: [ImmichWorker.Api] })
+  onProgressStart() {
+    const { usageUrl } = this.configRepository.getEnv().storage;
+    if (!usageUrl) {
+      return;
+    }
+
+    this.progressTimer = setInterval(() => void this.reportProgress(usageUrl), PROGRESS_INTERVAL_MS);
+  }
+
+  @OnEvent({ name: 'AppShutdown' })
+  onProgressStop() {
+    clearInterval(this.progressTimer);
+  }
+
+  private async reportProgress(usageUrl: string) {
+    try {
+      for (const [name, queue] of Object.entries(PROGRESS_QUEUES)) {
+        const { active, waiting, delayed } = await this.jobRepository.getJobCounts(queue);
+        this.progressTracker.update(name, active + waiting + delayed);
+      }
+      await this.serverInfoRepository.sendHostProgress(usageUrl, this.getProgress());
+    } catch (error) {
+      this.logger.debug(`Could not measure progress: ${error}`);
+    }
+  }
+
+  private getProgress(): HostProgress[] {
+    const names = Object.keys(PROGRESS_QUEUES) as HostProgress['name'][];
+    return names.flatMap((name) => {
+      const progress = this.progressTracker.get(name);
+      return progress ? [{ name, ...progress }] : [];
+    });
+  }
+
   @OnEvent({ name: 'AppBootstrap' })
   async onBootstrap(): Promise<void> {
     const featureFlags = await this.getFeatures();
@@ -91,7 +138,7 @@ export class ServerService extends BaseService {
   async getHostUsage(): Promise<HostUsageResponseDto> {
     const { usageUrl } = this.configRepository.getEnv().storage;
     const usage = usageUrl ? parseHostUsage(await this.serverInfoRepository.getHostUsage(usageUrl)) : undefined;
-    return { usage: usage ?? null };
+    return { usage: usage ?? null, progress: this.getProgress() };
   }
 
   ping(): ServerPingResponse {

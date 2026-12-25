@@ -103,7 +103,24 @@ const HostUsageSchema = z
 export type HostUsage = z.infer<typeof HostUsageSchema>;
 export const parseHostUsage = (value: unknown): HostUsage | undefined => HostUsageSchema.safeParse(value).data;
 
+const HostProgressNameSchema = z
+  .enum(['imports', 'thumbnails', 'videos'])
+  .describe('Kind of work')
+  .meta({ id: 'HostProgressName' });
+
+const HostProgressSchema = z
+  .object({
+    name: HostProgressNameSchema,
+    total: z.int().describe('Number of files in this batch'),
+    completed: z.int().describe('Number of files that are done'),
+    remaining: z.int().describe('Number of files that are left'),
+  })
+  .meta({ id: 'HostProgressDto' });
+
+export type HostProgress = z.infer<typeof HostProgressSchema>;
+
 export class HostUsageResponseDto extends createZodDto({
+  progress: z.array(HostProgressSchema).describe('Work that is going on now'),
   usage: HostUsageSchema.nullable().describe('Current usage, or null if it is not measured on this server'),
 }) {}
 

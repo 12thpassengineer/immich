@@ -74,8 +74,15 @@ const getBuckets = (auth: Auth, dto: { withPartners?: boolean; folderId?: string
   const { sut } = newMediumService(TimelineService, { database, real, mock: [LoggingRepository] });
   return sut.getTimeBuckets(auth, dto);
 };
-const countPhotos = async (auth: Auth, dto: { withPartners?: boolean; folderId?: string }) =>
-  (await getBuckets(auth, dto)).reduce((sum, { count }) => sum + count, 0);
+const countPhotos = async (auth: Auth, dto: { withPartners?: boolean; folderId?: string }) => {
+  const buckets = await getBuckets(auth, dto);
+  return buckets.reduce((sum, { count }) => sum + Number(count), 0);
+};
+
+const findGoa = async (sut: FolderService, auth: Auth) => {
+  const folders = await sut.getAll(auth);
+  return folders.find(({ name, owner }) => name === 'Goa' && owner.id === auth.user.id)!;
+};
 
 beforeAll(async () => {
   database = await getKyselyDB();
@@ -90,7 +97,8 @@ describe(FolderService.name, () => {
       await newPhoto('D:/Photos/Goa/Beach/one.jpg');
       await newPhoto('D:/Photos/Goa/two.jpg');
 
-      const own = (await sut.getAll(admin)).filter(({ owner }) => owner.id === admin.user.id);
+      const folders = await sut.getAll(admin);
+      const own = folders.filter(({ owner }) => owner.id === admin.user.id);
       expect(own.map(({ name, assetCount }) => [name, assetCount])).toEqual([
         ['Photos', 0],
         ['Goa', 1],
@@ -105,7 +113,7 @@ describe(FolderService.name, () => {
       const { newPhoto } = await newLibraryFolder(ctx, admin);
       const inside = await newPhoto('D:/Photos/Goa/Beach/one.jpg');
       const similar = await newPhoto('D:/Photos/Goa 2/two.jpg');
-      const goa = (await sut.getAll(admin)).find(({ name, owner }) => name === 'Goa' && owner.id === admin.user.id)!;
+      const goa = await findGoa(sut, admin);
 
       await expect(can(ctx, member, Permission.AssetView, inside.id)).resolves.toBe(false);
       await sut.setUser(admin, goa.id, member.user.id, VIEW);
@@ -133,7 +141,7 @@ describe(FolderService.name, () => {
       const { admin, member } = await newPeople(ctx);
       const { newPhoto } = await newLibraryFolder(ctx, admin);
       const asset = await newPhoto('D:/Photos/Goa/one.jpg');
-      const goa = (await sut.getAll(admin)).find(({ name, owner }) => name === 'Goa' && owner.id === admin.user.id)!;
+      const goa = await findGoa(sut, admin);
       await sut.setUser(admin, goa.id, member.user.id, EVERYTHING);
 
       for (const visibility of [AssetVisibility.Locked, AssetVisibility.Archive]) {
@@ -147,7 +155,7 @@ describe(FolderService.name, () => {
       const { admin, member, other } = await newPeople(ctx);
       const { newPhoto } = await newLibraryFolder(ctx, member);
       await newPhoto('D:/Photos/Goa/one.jpg');
-      const goa = (await sut.getAll(member)).find(({ name }) => name === 'Goa')!;
+      const goa = await findGoa(sut, member);
 
       expect(goa.canManage).toBe(false);
       await expect(sut.setUser(member, goa.id, other.user.id, VIEW)).rejects.toThrow('folder.share');
@@ -206,7 +214,8 @@ describe(FolderService.name, () => {
       const { admin, member } = await newPeople(ctx);
       const folder = await sut.create(member, { name: 'Private' });
 
-      expect((await sut.getAll(admin)).some(({ id }) => id === folder.id)).toBe(false);
+      const seen = await sut.getAll(admin);
+      expect(seen.some(({ id }) => id === folder.id)).toBe(false);
       await expect(sut.getUsers(admin, folder.id)).rejects.toThrow('folder.share');
       await expect(sut.delete(admin, folder.id)).rejects.toThrow('folder.update');
     });

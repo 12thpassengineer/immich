@@ -66,10 +66,12 @@ jobs:
           mise run //server:sync-open-api
           mise run //:open-api-typescript
           mise run //server:format-fix > /dev/null
+          mise run //web:install
+          mise run //web:format-fix > /dev/null
           (cd server && pnpm exec eslint --fix src/**/folder*.ts src/services/{asset,timeline,library}.service.ts src/repositories/{access,asset}.repository.ts src/utils/{access,database,folder}.ts test/medium/specs/services/folder.service.spec.ts) || true
       - name: Save what was generated
         run: |
-          git add -A server open-api/immich-openapi-specs.json packages/sdk/src/fetch-client.ts
+          git add -A server web/src web/test open-api/immich-openapi-specs.json packages/sdk/src/fetch-client.ts
           git diff --cached --stat
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -q -m 'chore: generated files for folders'

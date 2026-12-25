@@ -11,8 +11,8 @@ const getDefaultPreferences = (): UserPreferences => {
       defaultAssetOrder: AssetOrder.Desc,
     },
     folders: {
-      enabled: false,
-      sidebarWeb: false,
+      enabled: true,
+      sidebarWeb: true,
     },
     memories: {
       enabled: true,

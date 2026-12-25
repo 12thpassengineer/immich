@@ -35,7 +35,6 @@ export const getHostUsageQuery = () =>
   queryOptions({
     queryKey: QueryKeys.serverHostUsage(),
     queryFn: ({ signal }) => getHostUsage({ signal }),
-    select: ({ usage }) => usage,
   });
 
 export const getServerConfigQuery = () =>

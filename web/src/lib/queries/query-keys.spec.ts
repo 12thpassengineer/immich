@@ -1,4 +1,5 @@
 import { getActivitiesQuery, getActivityStatisticsQuery, getMyLikeQuery } from '#lib/queries/activity.query.ts';
+import { getFolderUsersQuery, getFoldersQuery } from '#lib/queries/folder.query.ts';
 import {
   getAlbumContributionsQuery,
   getAlbumInfoQuery,
@@ -222,6 +223,8 @@ const queries: Record<string, QueryFactory> = {
   getMyCalendarHeatmapQuery: () => getMyCalendarHeatmapQuery(CalendarHeatmapType.Upload),
   searchUsersQuery: () => searchUsersQuery(),
   getUserQuery: () => getUserQuery(id),
+  getFoldersQuery: () => getFoldersQuery(),
+  getFolderUsersQuery: () => getFolderUsersQuery('folder-1'),
   getUniqueOriginalPathsQuery: () => getUniqueOriginalPathsQuery(),
   getFolderTreeQuery: () => getFolderTreeQuery(),
   getAssetsByOriginalPathQuery: () => getAssetsByOriginalPathQuery('/photos/2024'),

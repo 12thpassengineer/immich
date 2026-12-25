@@ -10,7 +10,8 @@ export const getFolderChain = (directory: string, importPaths: string[]) => {
     .toSorted((a, b) => b.length - a.length);
 
   const chain = [{ name: root.split('/').findLast(Boolean) ?? root, path: root }];
-  for (const name of directory.slice(root.length).split('/').filter(Boolean)) {
+  const names = directory.slice(root.length).split('/').filter(Boolean);
+  for (const name of names) {
     const { path } = chain.at(-1)!;
     chain.push({ name, path: path.endsWith('/') ? `${path}${name}` : `${path}/${name}` });
   }

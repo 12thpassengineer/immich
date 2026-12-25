@@ -4,6 +4,7 @@ import { exiftool } from 'exiftool-vendored';
 import { exec as execCallback } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import type { HostProgress } from 'src/dtos/server.dto.js';
 import { ReleaseChannel } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -53,6 +54,14 @@ export class ServerInfoRepository {
     private logger: LoggingRepository,
   ) {
     this.logger.setContext(ServerInfoRepository.name);
+  }
+
+  async sendHostProgress(url: string, progress: HostProgress[]): Promise<void> {
+    try {
+      await fetch(url, { method: 'POST', body: JSON.stringify(progress), signal: AbortSignal.timeout(2000) });
+    } catch {
+      return;
+    }
   }
 
   async getHostUsage(url: string): Promise<unknown> {

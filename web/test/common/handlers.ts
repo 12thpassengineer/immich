@@ -35,7 +35,7 @@ export const createHandlers = (data: MockData): Handlers => {
     sendTestAppriseAdmin: () => ({ status: 204 }),
     getServerFeatures: () => ({ json: data.serverFeatures }),
     getAboutInfo: () => ({ json: data.aboutInfo }),
-    getHostUsage: () => ({ json: { usage: null } }),
+    getHostUsage: () => ({ json: { usage: null, progress: [] } }),
     getStorage: () => ({ json: data.storage }),
     getVersionHistory: () => ({ json: data.versionHistory }),
     getSupportedMediaTypes: () => ({ json: data.mediaTypes }),
@@ -416,6 +416,8 @@ export const createHandlers = (data: MockData): Handlers => {
     searchLargeAssets: () => ({ json: data.searchLargeAssets() }),
     getExploreData: () => ({ json: data.exploreData() }),
     getAssetsByCity: () => ({ json: data.assetsByCity() }),
+    getFolders: () => ({ json: [] }),
+    getFolderUsers: () => ({ json: [] }),
     getUniqueOriginalPaths: () => ({ json: data.uniqueOriginalPaths() }),
     getAssetsByOriginalPath: ({ params }) => ({ json: data.assetsByOriginalPath(params.path) }),
 

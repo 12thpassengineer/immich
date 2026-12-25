@@ -121,12 +121,14 @@ export class FolderService extends BaseService {
       throw new BadRequestException('You can only add your own photos');
     }
 
-    const external = await this.folderRepository.getExternalAssetIds(ids);
-    if (external.length > 0) {
+    const externalAssets = await this.folderRepository.getExternalAssetIds(ids);
+    const external = new Set(externalAssets.map(({ id }) => id));
+    const movable = ids.filter((id) => !external.has(id));
+    if (movable.length === 0) {
       throw new BadRequestException('Photos of an external library stay in their own folder');
     }
 
-    await this.folderRepository.addAssets(id, ids);
+    await this.folderRepository.addAssets(id, movable);
     await this.notify(auth, folder);
   }
 
@@ -167,7 +169,8 @@ export class FolderService extends BaseService {
       throw new BadRequestException('User not found');
     }
 
-    const existing = (await this.folderRepository.getUsers(id)).find((user) => user.id === userId);
+    const users = await this.folderRepository.getUsers(id);
+    const existing = users.find((user) => user.id === userId);
     if (existing && existing.sharedById !== auth.user.id && !this.isManager(auth, folder)) {
       throw new ForbiddenException('You can only change people you shared the folder with');
     }
@@ -182,8 +185,12 @@ export class FolderService extends BaseService {
   }
 
   async removeUser(auth: AuthDto, id: string, userId: string): Promise<void> {
-    const folder = userId === auth.user.id ? await this.findOrFail(id) : (await this.requireShare(auth, id)).folder;
-    if (userId !== auth.user.id && !this.isManager(auth, folder)) {
+    const isLeaving = userId === auth.user.id;
+    if (!isLeaving) {
+      await this.requireShare(auth, id);
+    }
+    const folder = await this.findOrFail(id);
+    if (!isLeaving && !this.isManager(auth, folder)) {
       const users = await this.folderRepository.getUsers(id);
       if (users.find((user) => user.id === userId)?.sharedById !== auth.user.id) {
         throw new ForbiddenException('You can only remove people you shared the folder with');

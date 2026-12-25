@@ -366,6 +366,7 @@ describe(AssetService.name, () => {
       const stillAsset = AssetFactory.create();
       mocks.access.asset.checkOwnerAccess
         .mockResolvedValueOnce(new Set([stillAsset.id]))
+        .mockResolvedValueOnce(new Set([stillAsset.id]))
         .mockResolvedValueOnce(new Set([motionAsset.id]))
         .mockResolvedValue(new Set([stillAsset.id]));
       mocks.asset.getById.mockResolvedValueOnce(getForAsset(motionAsset));

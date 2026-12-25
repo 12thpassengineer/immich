@@ -22,6 +22,7 @@ const ADMIN_ROUTES = new Set([
   'GET queues',
   'GET queues/:name',
   'GET queues/:name/jobs',
+  'GET server/host-usage',
   'GET server/license',
   'GET server/statistics',
   'GET system-config',

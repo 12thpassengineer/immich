@@ -1,134 +1,97 @@
 <script lang="ts">
   import ActionMenuItem from '#lib/components/ActionMenuItem.svelte';
-  import OnEvents from '#lib/components/OnEvents.svelte';
-  import UserPageLayout, { headerId } from '#lib/components/layouts/UserPageLayout.svelte';
+  import UserPageLayout from '#lib/components/layouts/UserPageLayout.svelte';
   import ButtonContextMenu from '#lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
-  import GalleryViewer from '#lib/components/shared-components/gallery-viewer/GalleryViewer.svelte';
-  import TreeBreadcrumbs from '#lib/components/shared-components/tree/TreeBreadcrumbs.svelte';
-  import TreeItemThumbnails from '#lib/components/shared-components/tree/TreeItemThumbnails.svelte';
-  import TreeItems from '#lib/components/shared-components/tree/TreeItems.svelte';
-  import Sidebar from '#lib/components/sidebar/Sidebar.svelte';
   import AssetSelectControlBar from '#lib/components/timeline/AssetSelectControlBar.svelte';
+  import Timeline from '#lib/components/timeline/Timeline.svelte';
   import DeleteAssetsAction from '#lib/components/timeline/actions/DeleteAssetsAction.svelte';
   import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
-  import SetVisibilityAction from '#lib/components/timeline/actions/SetVisibilityAction.svelte';
-  import SkipLink from '#lib/elements/SkipLink.svelte';
+  import SelectAllAction from '#lib/components/timeline/actions/SelectAllAction.svelte';
   import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
-  import type { Viewport } from '#lib/managers/timeline-manager/types.ts';
-  import { createPreloadedQuery, queryClient } from '#lib/queries/client.ts';
-  import { QueryKeys } from '#lib/queries/query-keys.ts';
-  import { getFolderTreeQuery } from '#lib/queries/view.query.ts';
+  import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+  import { TimelineManager } from '#lib/managers/timeline-manager/timeline-manager.svelte.ts';
+  import { createPreloadedQuery } from '#lib/queries/client.ts';
+  import { getFoldersQuery } from '#lib/queries/folder.query.ts';
   import { Route } from '#lib/route.ts';
   import { getAssetBulkActions } from '#lib/services/asset.service.ts';
-  import { isAssetViewerRoute } from '#lib/utils/navigation.ts';
-  import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
-  import { joinPaths } from '#lib/utils/tree-utils.ts';
-  import { ActionButton, CommandPaletteDefaultProvider, IconButton, Text } from '@immich/ui';
-  import { mdiDotsVertical, mdiFolder, mdiFolderHome, mdiFolderOutline, mdiSelectAll } from '@mdi/js';
+  import { getFolderActions } from '#lib/services/folder.service.ts';
+  import { countFolderAssets, getChildFolders, getFolderParents } from '#lib/utils/folder-utils.ts';
+  import { ActionButton, CommandPaletteDefaultProvider, Heading, Text } from '@immich/ui';
+  import { mdiDotsVertical } from '@mdi/js';
   import { t } from 'svelte-i18n';
-  import { afterNavigate, beforeNavigate, refreshAll } from '$app/navigation';
   import type { PageData } from './$types';
+  import FolderGrid from './FolderGrid.svelte';
 
-  interface Props {
+  type Props = {
     data: PageData;
-  }
+  };
 
   let { data }: Props = $props();
 
-  const query = createPreloadedQuery(getFolderTreeQuery);
-  const root = $derived(query.data);
+  const query = createPreloadedQuery(getFoldersQuery);
+  const folders = $derived(query.data);
+  const folder = $derived(
+    folders.find(({ id, path }) => (data.folderId ? id === data.folderId : !!data.path && path === data.path)),
+  );
+  const parents = $derived(folder ? getFolderParents(folders, folder) : []);
+  const children = $derived(getChildFolders(folders, folder?.id ?? null));
+  const own = $derived(children.filter(({ isShared, owner }) => !isShared && owner.id === authManager.user.id));
+  const shared = $derived(children.filter(({ isShared }) => isShared));
+  const managed = $derived(children.filter(({ isShared, owner }) => !isShared && owner.id !== authManager.user.id));
 
-  const viewport: Viewport = $state({ width: 0, height: 0 });
-  let folderScrollContainer: HTMLElement | undefined = $state();
-  let savedScrollTop = 0;
+  let timelineManager = $state<TimelineManager>() as TimelineManager;
+  const options = $derived({ folderId: folder?.id });
 
-  const getLinkForPath = (path: string) => Route.folders({ path });
-
-  const getChildLink = (folderName: string) => getLinkForPath(joinPaths(data.tree.path, folderName));
-
-  beforeNavigate(({ to, shallow, type }) => {
-    if (shallow && type === 'goto') return;
-
-    if (isAssetViewerRoute(to)) {
-      savedScrollTop = folderScrollContainer?.scrollTop ?? 0;
-    }
-  });
-
-  afterNavigate(({ from, shallow, type }) => {
-    if (shallow && type === 'goto') return;
-
-    assetMultiSelectManager.clear();
-
-    if (isAssetViewerRoute(from) && folderScrollContainer) {
-      folderScrollContainer.scrollTop = savedScrollTop;
-    }
-  });
-
-  const triggerAssetUpdate = async () => {
-    assetMultiSelectManager.clear();
-    if (data.tree.path) {
-      await queryClient.invalidateQueries({ queryKey: QueryKeys.folderAssets({ path: data.tree.path }) });
-    }
-    await refreshAll();
-  };
-
-  const handleSetVisibility = () => {
-    void triggerAssetUpdate();
-  };
-
-  const handleSelectAllAssets = () => {
-    if (!data.pathAssets) {
-      return;
-    }
-
-    assetMultiSelectManager.selectAssets(data.pathAssets.map((asset) => toTimelineAsset(asset)));
-  };
+  const { Create, Upload, Share, Timeline: ShowInTimeline, Rename, Delete, Leave } = $derived(
+    getFolderActions($t, folder),
+  );
 </script>
 
-<UserPageLayout title={data.meta.title}>
-  {#snippet sidebar()}
-    <Sidebar>
-      <SkipLink target={`#${headerId}`} text={$t('skip_to_folders')} breakpoint="md" />
-      <section>
-        <Text class="mb-4 ps-4" size="small">{$t('explorer')}</Text>
-        <div class="h-full">
-          <TreeItems
-            icons={{ default: mdiFolderOutline, active: mdiFolder }}
-            tree={root}
-            active={data.tree.path}
-            getLink={getLinkForPath}
-          />
-        </div>
-      </section>
-    </Sidebar>
-  {/snippet}
+{#snippet section(title: string, items: typeof folders)}
+  {#if items.length > 0}
+    <section class="mb-8">
+      <Heading size="tiny" tag="h2" class="mb-3">{title}</Heading>
+      <FolderGrid {folders} {items} />
+    </section>
+  {/if}
+{/snippet}
 
-  <OnEvents
-    onAssetsDelete={triggerAssetUpdate}
-    onAssetsArchive={triggerAssetUpdate}
-    onAssetsUnarchive={triggerAssetUpdate}
-    onAssetsUpdate={triggerAssetUpdate}
-  />
-
-  <TreeBreadcrumbs node={data.tree} icon={mdiFolderHome} title={$t('folders')} getLink={getLinkForPath} />
-
-  <section class="mt-2 h-[calc(100%-(--spacing(25)))] immich-scrollbar overflow-auto" bind:this={folderScrollContainer}>
-    <TreeItemThumbnails items={data.tree.children} icon={mdiFolder} href={getChildLink} />
-
-    <!-- Assets -->
-    {#if data.pathAssets && data.pathAssets.length > 0}
-      <div bind:clientHeight={viewport.height} bind:clientWidth={viewport.width} class="mt-2">
-        <GalleryViewer
-          assets={data.pathAssets}
-          assetInteraction={assetMultiSelectManager}
-          {viewport}
-          showAssetName={true}
-          pageHeaderOffset={54}
-          onReload={triggerAssetUpdate}
-        />
-      </div>
+<UserPageLayout
+  title={folder?.name ?? data.meta.title}
+  actions={[Share, ShowInTimeline, Upload, Create, Rename, Delete, Leave]}
+>
+  {#if folder}
+    <nav aria-label={$t('folders')} class="mb-4 flex flex-wrap items-center gap-1 text-sm">
+      <a class="hover:underline" href={Route.folders()}>{$t('folders')}</a>
+      {#each parents as parent (parent.id)}
+        <span aria-hidden="true">/</span>
+        <a class="hover:underline" href={Route.folders({ id: parent.id })}>{parent.name}</a>
+      {/each}
+      <span aria-hidden="true">/</span>
+      <Text size="small" fontWeight="medium">{folder.name}</Text>
+    </nav>
+    {#if children.length > 0}
+      <div class="mb-6"><FolderGrid {folders} items={children} /></div>
     {/if}
-  </section>
+    {#if !folder.canView}
+      <Text>{$t('folder_manage_only')}</Text>
+    {:else if countFolderAssets(folders, folder) > 0}
+      <div class="h-[calc(100vh-220px)] min-h-96">
+        {#key folder.id}
+          <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager} />
+        {/key}
+      </div>
+    {:else if children.length === 0}
+      <Text>{$t('folder_empty')}</Text>
+    {/if}
+  {:else}
+    {@render section($t('folder_mine'), own)}
+    {@render section($t('folder_shared_with_me'), shared)}
+    {@render section($t('folder_managed'), managed)}
+    {#if folders.length === 0}
+      <Text>{$t('folder_none')}</Text>
+    {/if}
+  {/if}
 </UserPageLayout>
 
 {#if assetMultiSelectManager.selectionActive}
@@ -136,34 +99,22 @@
     <AssetSelectControlBar>
       {const Actions = $derived(getAssetBulkActions($t))}
       <CommandPaletteDefaultProvider name={$t('assets')} actions={Object.values(Actions)} />
-      <ActionButton action={Actions.CreateSharedLink} />
-      <IconButton
-        shape="round"
-        color="secondary"
-        variant="ghost"
-        aria-label={$t('select_all')}
-        icon={mdiSelectAll}
-        onclick={handleSelectAllAssets}
-      />
+      <SelectAllAction {timelineManager} assetInteraction={assetMultiSelectManager} />
       <ActionButton action={Actions.AddToAlbum} />
-      <ActionButton action={Actions.Favorite} />
-      <ActionButton action={Actions.Unfavorite} />
-
       <ButtonContextMenu icon={mdiDotsVertical} title={$t('menu')}>
-        <DownloadAction menuItem />
-        <ActionMenuItem action={Actions.ChangeDate} />
-        <ActionMenuItem action={Actions.ChangeDescription} />
-        <ActionMenuItem action={Actions.ChangeLocation} />
-        <ActionMenuItem action={Actions.Archive} />
-        <ActionMenuItem action={Actions.Unarchive} />
-        <SetVisibilityAction menuItem onVisibilitySet={handleSetVisibility} />
-        <ActionMenuItem action={Actions.Tag} />
-        <DeleteAssetsAction menuItem onAssetDelete={triggerAssetUpdate} onUndoDelete={triggerAssetUpdate} />
-        <hr />
-
-        <ActionMenuItem action={Actions.RegenerateThumbnailJob} />
-        <ActionMenuItem action={Actions.RefreshMetadataJob} />
-        <ActionMenuItem action={Actions.TranscodeVideoJob} />
+        {#if !folder || folder.permissions.canDownload}
+          <DownloadAction menuItem />
+        {/if}
+        {#if !folder || folder.permissions.canEdit}
+          <ActionMenuItem action={Actions.ChangeDate} />
+          <ActionMenuItem action={Actions.ChangeDescription} />
+          <ActionMenuItem action={Actions.ChangeLocation} />
+          <DeleteAssetsAction
+            menuItem
+            onAssetDelete={(assetIds) => timelineManager.removeAssets(assetIds)}
+            onUndoDelete={(assets) => timelineManager.upsertAssets(assets)}
+          />
+        {/if}
       </ButtonContextMenu>
     </AssetSelectControlBar>
   </div>

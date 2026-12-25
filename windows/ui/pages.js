@@ -3,7 +3,7 @@ import { call, on } from './bridge.js';
 import { backgroundChoices, performanceChoices } from './choices.js';
 import { askFirst } from './dialogs.js';
 import { createUnlockForm, createVaultSettings } from './vault.js';
-import { actionButton, checkbox, createDriveMap, createLimitControl, createReport, describePhotos, h, size } from './parts.js';
+import { actionButton, checkbox, createDriveMap, createLimitControl, count, createReport, describePhotos, h, size } from './parts.js';
 
 const UPDATE_EVERY_MS = 3000;
 const STOP_UPDATING_AFTER_MS = 60_000;
@@ -95,6 +95,25 @@ const bar = (label) => {
   return { element, show };
 };
 
+const WORK = {
+  imports: 'Reading new photos',
+  thumbnails: 'Making previews',
+  videos: 'Converting videos',
+};
+
+/** The work going on now: how many files are done, and how many are left. */
+const createProgress = ({ name, total, completed, remaining }) => {
+  const filled = h('span', { class: 'usage-filled' });
+  filled.style.width = `${(completed / total) * 100}%`;
+  return h(
+    'li',
+    {},
+    h('div', { class: 'usage-head' }, h('span', {}, WORK[name]), h('span', { class: 'amount' }, `${Math.floor((completed / total) * 100)}%`)),
+    h('div', { class: 'usage-bar', 'aria-hidden': 'true' }, filled),
+    h('span', { class: 'note' }, `${count(completed, 'file', 'files')} done, ${remaining.toLocaleString('en')} left`),
+  );
+};
+
 /** What Immich uses of this PC, updated every two seconds. The line in each bar is the limit. */
 const createUsage = (signal) => {
   const cpu = bar('Processor');
@@ -108,11 +127,15 @@ const createUsage = (signal) => {
     h('p', { class: 'note' }, 'What Immich uses of this PC. The line marks your limit.'),
   );
   element.hidden = true;
+  const work = h('div', { class: 'usage-work' });
+  element.append(work);
   on('usage', (usage) => {
     if (!usage) {
       return;
     }
     element.hidden = false;
+    const active = (usage.progress ?? []).filter(({ name }) => WORK[name]);
+    work.replaceChildren(...(active.length > 0 ? [h('h2', {}, 'Progress'), h('ul', {}, active.map((item) => createProgress(item)))] : []));
     cpu.show(usage.cpuPercent, usage.cpuLimitPercent, `${Math.round(usage.cpuPercent)}%`);
     memory.show(usage.memoryPercent, usage.memoryLimitPercent, `${Math.round(usage.memoryPercent)}%, ${size(usage.memoryBytes)}`);
     graphics.element.hidden = usage.graphicsLimitPercent === null;
