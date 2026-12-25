@@ -205,7 +205,33 @@ export class Vault {
   }
 
   #ask(...args) {
-    return run(this.#control, args, { windowsHide: true, timeout: 60_000 });
+    return run(this.#control, args, { windowsHide: true, timeout: 60_000, encoding: 'utf16le' });
+  }
+
+  /** Mounts the vault and waits until its files are really there. Returns why it didn't work, or nothing. */
+  async #mount(key, letter) {
+    let reason = 'The vault program did not answer.';
+    for (let attempt = 0; attempt < 40; attempt++) {
+      try {
+        await this.#ask(`--mount=${this.#cipherFolder}`, `--drive=${letter}`, `--password=${key}`);
+        reason = 'Its drive did not appear.';
+        break;
+      } catch (error) {
+        // Never the command itself, as that has the key in it.
+        reason = `${error.code}: ${error.stdout ?? ''} ${error.stderr ?? ''}`.replaceAll(key, '(key)').trim();
+        if (error.code !== 2) {
+          return reason; // 2 means that the program isn't ready yet
+        }
+        await sleep(250);
+      }
+    }
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (existsSync(`${letter}:\\`)) {
+        return;
+      }
+      await sleep(100);
+    }
+    return reason;
   }
 
   async #open(key) {
@@ -216,31 +242,30 @@ export class Vault {
       throw new Error(`The vault in ${this.#cipherFolder} is missing or damaged.`);
     }
     const free = PREFERRED_LETTERS.filter((letter) => !existsSync(`${letter}:\\`));
-    // The same letter as last time, so Immich doesn't have to update the paths it stored.
-    const letter = free.includes(this.#details.letter) ? this.#details.letter : free[0];
-    if (!letter) {
+    if (free.length === 0) {
       throw new Error('Every drive letter is in use. Disconnect a drive, then try again.');
     }
+    // The same letter as last time, so Immich doesn't have to update the paths it stored.
+    const letters = [...new Set([...free.filter((letter) => letter === this.#details.letter), ...free])].slice(0, 3);
 
-    const child = spawn(this.#program, ['--tray'], { stdio: 'ignore', windowsHide: true });
-    child.once('error', () => {});
-    let lastError;
-    for (let attempt = 0; attempt < 40; attempt++) {
-      try {
-        await this.#ask(`--mount=${this.#cipherFolder}`, `--drive=${letter}`, `--password=${key}`);
-        lastError = undefined;
+    let child;
+    let letter;
+    for (const candidate of letters) {
+      child = spawn(this.#program, ['--tray'], { stdio: 'ignore', windowsHide: true });
+      child.once('error', () => {});
+      const reason = await this.#mount(key, candidate);
+      if (!reason) {
+        letter = candidate;
         break;
-      } catch (error) {
-        lastError = error;
-        if (error.code !== 2) {
-          break; // 2 means that the program isn't ready yet
-        }
-        await sleep(250);
       }
+      console.error(`The vault did not open as ${candidate}: ${reason}`);
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      if (child.exitCode === null && child.kill()) {
+        await exited;
+      }
+      await sleep(500);
     }
-    if (lastError || !existsSync(`${letter}:\\`)) {
-      child.kill();
-      // Never the command itself, as that has the key in it.
+    if (!letter) {
       throw new Error('The vault did not open. Restart this PC, then try again.');
     }
     this.#child = child;
@@ -268,7 +293,11 @@ export class Vault {
         await sleep(100);
       }
     }
-    child?.kill();
+    if (child && child.exitCode === null) {
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      child.kill();
+      await exited;
+    }
   }
 
   /** Forgets the vault and removes its encrypted files. Only called when their content is safe outside it. */
