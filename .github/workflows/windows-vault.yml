@@ -28,9 +28,6 @@ jobs:
         with:
           fetch-depth: 40
           persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
       - name: Check
         shell: pwsh
         env:
