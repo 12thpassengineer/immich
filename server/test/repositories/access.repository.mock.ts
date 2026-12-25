@@ -31,6 +31,11 @@ export const newAccessRepositoryMock = (): IAccessRepositoryMock => {
       checkAlbumAccess: vitest.fn().mockResolvedValue(new Set()),
       checkPartnerAccess: vitest.fn().mockResolvedValue(new Set()),
       checkSharedLinkAccess: vitest.fn().mockResolvedValue(new Set()),
+      checkFolderAccess: vitest.fn().mockResolvedValue(new Set()),
+    },
+
+    folder: {
+      checkViewAccess: vitest.fn().mockResolvedValue(new Set()),
     },
 
     assetFile: {

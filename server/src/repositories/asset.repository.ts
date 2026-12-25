@@ -37,6 +37,7 @@ import {
   anyUuid,
   asUuid,
   hasPeople,
+  inFolders,
   inSharedAlbum,
   removeUndefinedKeys,
   truncatedDate,
@@ -86,6 +87,8 @@ interface AssetBuilderOptions {
   tagId?: string;
   personId?: string;
   userIds?: string[];
+  folderIds?: string[];
+  sharedFolderIds?: string[];
   withStacked?: boolean;
   exifInfo?: boolean;
   status?: AssetStatus;
@@ -837,9 +840,14 @@ export class AssetRepository {
             qb.where((eb) => {
               // TODO this should become a shared `hasAccess` style helper once implement sharing in more places
               const isOwner = eb('asset.ownerId', '=', anyUuid(options.userIds!));
-              return options.personId ? eb.or([isOwner, inSharedAlbum(auth.user.id, 'asset.id')]) : isOwner;
+              return eb.or([
+                isOwner,
+                ...(options.personId ? [inSharedAlbum(auth.user.id, 'asset.id')] : []),
+                ...(options.sharedFolderIds?.length ? [inFolders(options.sharedFolderIds)] : []),
+              ]);
             }),
           )
+          .$if(!!options.folderIds, (qb) => qb.where(inFolders(options.folderIds!)))
           .$if(options.isFavorite !== undefined, (qb) => qb.where('asset.isFavorite', '=', options.isFavorite!))
           .$if(!!options.assetType, (qb) => qb.where('asset.type', '=', options.assetType!))
           .$if(options.isDuplicate !== undefined, (qb) =>
@@ -935,9 +943,14 @@ export class AssetRepository {
           .$if(!!options.userIds, (qb) =>
             qb.where((eb) => {
               const isOwner = eb('asset.ownerId', '=', anyUuid(options.userIds!));
-              return options.personId ? eb.or([isOwner, inSharedAlbum(auth.user.id, 'asset.id')]) : isOwner;
+              return eb.or([
+                isOwner,
+                ...(options.personId ? [inSharedAlbum(auth.user.id, 'asset.id')] : []),
+                ...(options.sharedFolderIds?.length ? [inFolders(options.sharedFolderIds)] : []),
+              ]);
             }),
           )
+          .$if(!!options.folderIds, (qb) => qb.where(inFolders(options.folderIds!)))
           .$if(options.isFavorite !== undefined, (qb) => qb.where('asset.isFavorite', '=', options.isFavorite!))
           .$if(options.hasCoordinates !== undefined, (qb) => withCoordinatesFilter(qb, options.hasCoordinates!))
           .$if(!!options.withStacked, (qb) =>

@@ -16,6 +16,7 @@ import { DownloadService } from 'src/services/download.service.js';
 import { DuplicateService } from 'src/services/duplicate.service.js';
 import { FutoBackupsService } from 'src/services/futo-backups.service.js';
 import { HlsService } from 'src/services/hls.service.js';
+import { FolderService } from 'src/services/folder.service.js';
 import { IntegrityService } from 'src/services/integrity.service.js';
 import { JobService } from 'src/services/job.service.js';
 import { LibraryService } from 'src/services/library.service.js';
@@ -72,6 +73,7 @@ export const services = [
   DownloadService,
   DuplicateService,
   FutoBackupsService,
+  FolderService,
   IntegrityService,
   HlsService,
   JobService,

@@ -44,6 +44,7 @@ import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
 import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
+import { FolderRepository } from 'src/repositories/folder.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
@@ -708,6 +709,7 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case NotificationRepository:
     case OcrRepository:
     case AuthChallengeRepository:
+    case FolderRepository:
     case PartnerRepository:
     case PasskeyRepository:
     case PersonRepository:
@@ -784,6 +786,7 @@ const newMockRepository = <T>(key: ClassConstructor<T>) => {
     case IntegrityRepository:
     case NotificationRepository:
     case OcrRepository:
+    case FolderRepository:
     case PartnerRepository:
     case PasskeyRepository:
     case PersonRepository:

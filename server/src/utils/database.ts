@@ -299,6 +299,17 @@ export function hasPeople<O>(qb: SelectQueryBuilder<DB, 'asset', O>, personGroup
   );
 }
 
+export function inFolders(folderIds: string[]) {
+  const eb = expressionBuilder<DB, 'asset'>();
+  return eb.exists(
+    eb
+      .selectFrom('folder_asset')
+      .select(sql.lit(1).as('exists'))
+      .whereRef('folder_asset.assetId', '=', 'asset.id')
+      .where('folder_asset.folderId', '=', anyUuid(folderIds)),
+  );
+}
+
 export function inSharedAlbum(userId: string, assetId: 'asset.id' | 'asset_face.assetId') {
   const eb = expressionBuilder<DB, 'asset' | 'asset_face'>();
   return eb.exists(

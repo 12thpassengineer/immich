@@ -16,6 +16,7 @@ import { DatabaseBackupController } from 'src/controllers/database-backup.contro
 import { DownloadController } from 'src/controllers/download.controller.js';
 import { DuplicateController } from 'src/controllers/duplicate.controller.js';
 import { FaceController } from 'src/controllers/face.controller.js';
+import { FolderController } from 'src/controllers/folder.controller.js';
 import { IntegrityAdminController } from 'src/controllers/integrity-admin.controller.js';
 import { JobController } from 'src/controllers/job.controller.js';
 import { LibraryController } from 'src/controllers/library.controller.js';
@@ -66,6 +67,7 @@ export const controllers = [
   DownloadController,
   DuplicateController,
   FaceController,
+  FolderController,
   IntegrityAdminController,
   JobController,
   LibraryController,

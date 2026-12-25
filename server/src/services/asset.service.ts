@@ -90,6 +90,9 @@ export class AssetService extends BaseService {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
 
     const { description, dateTimeOriginal, latitude, longitude, rating, ...rest } = dto;
+    if (Object.values(rest).some((value) => value !== undefined)) {
+      await this.requireOwner(auth, [id]);
+    }
     const repos = { asset: this.assetRepository, event: this.eventRepository };
 
     let previousMotion: { id: string } | null = null;
@@ -157,6 +160,9 @@ export class AssetService extends BaseService {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids });
 
     const assetDto = omitBy({ isFavorite, visibility, duplicateId }, isUndefined);
+    if (Object.keys(assetDto).length > 0) {
+      await this.requireOwner(auth, ids);
+    }
     const exifDto = omitBy(
       {
         latitude,
@@ -409,6 +415,17 @@ export class AssetService extends BaseService {
     await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: files.filter(Boolean) } });
 
     return JobStatus.Success;
+  }
+
+  private async requireOwner(auth: AuthDto, ids: string[]) {
+    const owned = await this.accessRepository.asset.checkOwnerAccess(
+      auth.user.id,
+      new Set(ids),
+      auth.session?.hasElevatedPermission,
+    );
+    if (ids.some((id) => !owned.has(id))) {
+      throw new BadRequestException('Only the owner can change this');
+    }
   }
 
   async deleteAll(auth: AuthDto, dto: AssetBulkDeleteDto): Promise<void> {

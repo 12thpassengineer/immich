@@ -26,8 +26,10 @@ export class TimelineService extends BaseService {
   }
 
   private async buildTimeBucketOptions(auth: AuthDto, dto: TimeBucketDto): Promise<TimeBucketOptions> {
-    const { userId, ...options } = dto;
+    const { userId, folderId, ...options } = dto;
     let userIds: string[] | undefined;
+    let sharedFolderIds: string[] | undefined;
+    const folderIds = folderId ? await this.folderRepository.getDescendantIds(folderId) : undefined;
 
     if (userId) {
       userIds = [userId];
@@ -38,10 +40,11 @@ export class TimelineService extends BaseService {
           timelineEnabled: !options.personId || undefined,
         });
         userIds.push(...partnerIds);
+        sharedFolderIds = await this.folderRepository.getTimelineFolderIds(auth.user.id);
       }
     }
 
-    return { ...options, userIds };
+    return { ...options, userIds, folderIds, sharedFolderIds };
   }
 
   private async timeBucketChecks(auth: AuthDto, dto: TimeBucketDto) {
@@ -51,6 +54,8 @@ export class TimelineService extends BaseService {
 
     if (dto.albumId) {
       await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [dto.albumId] });
+    } else if (dto.folderId) {
+      await this.requireAccess({ auth, permission: Permission.FolderRead, ids: [dto.folderId] });
     } else {
       dto.userId ||= auth.user.id;
     }
@@ -59,7 +64,7 @@ export class TimelineService extends BaseService {
       await this.requireAccess({ auth, permission: Permission.TimelineRead, ids: [dto.userId] });
     }
 
-    const includesOtherUsers = dto.withPartners || (dto.userId && dto.userId !== auth.user.id);
+    const includesOtherUsers = dto.withPartners || dto.folderId || (dto.userId && dto.userId !== auth.user.id);
     if (includesOtherUsers) {
       dto.visibility ??= AssetVisibility.Timeline;
       if (dto.visibility !== AssetVisibility.Timeline || dto.isTrashed || dto.isFavorite !== undefined) {

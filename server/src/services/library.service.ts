@@ -379,6 +379,7 @@ export class LibraryService extends BaseService {
     );
 
     const assetIds = await this.assetRepository.createAll(assetImports);
+    await this.folderRepository.syncLibrary(job.libraryId);
 
     this.logger.log(`Imported ${assetIds.length} file(s) into library ${job.libraryId}`);
 

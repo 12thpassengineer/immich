@@ -214,7 +214,11 @@ export enum Permission {
   FaceUpdate = 'face.update',
   FaceDelete = 'face.delete',
 
+  FolderCreate = 'folder.create',
   FolderRead = 'folder.read',
+  FolderUpdate = 'folder.update',
+  FolderDelete = 'folder.delete',
+  FolderShare = 'folder.share',
 
   JobCreate = 'job.create',
   JobRead = 'job.read',
@@ -1301,6 +1305,7 @@ export enum ApiTag {
   Download = 'Download',
   Duplicates = 'Duplicates',
   Faces = 'Faces',
+  Folders = 'Folders',
   Integrity = 'Integrity (admin)',
   Jobs = 'Jobs',
   Libraries = 'Libraries',

@@ -53,6 +53,7 @@ export const Resource = {
   notifications: () => '/notifications',
   notification: ({ id }: IdParams) => `/notifications/${id}`,
 
+  folders: () => '/folders',
   partners: () => '/partners',
 
   passkeys: () => '/passkeys',

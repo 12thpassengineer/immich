@@ -6,7 +6,7 @@ import { PersonUserRole } from 'src/dtos/person.dto.js';
 import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
 import { PersonId } from 'src/repositories/person.repository.js';
 import { DB } from 'src/schema/index.js';
-import { asUuid } from 'src/utils/database.js';
+import { anyUuid, asUuid } from 'src/utils/database.js';
 
 class ActivityAccess {
   constructor(private db: Kysely<DB>) {}
@@ -287,6 +287,56 @@ class AssetAccess {
         }
         return allowedIds;
       });
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID_SET, 'canDownload'] })
+  @ChunkedSet({ paramIndex: 1 })
+  async checkFolderAccess(
+    userId: string,
+    assetIds: Set<string>,
+    permission?: 'canDownload' | 'canEdit' | 'canShare',
+  ): Promise<Set<string>> {
+    if (assetIds.size === 0) {
+      return new Set<string>();
+    }
+
+    const rows = await this.db
+      .selectFrom('asset')
+      .innerJoin('folder_asset', 'folder_asset.assetId', 'asset.id')
+      .innerJoin('folder', 'folder.id', 'folder_asset.folderId')
+      .select(['asset.id', 'asset.livePhotoVideoId'])
+      .where((eb) =>
+        eb.or([
+          eb('asset.id', '=', anyUuid([...assetIds])),
+          eb('asset.livePhotoVideoId', '=', anyUuid([...assetIds])),
+        ]),
+      )
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', 'in', [sql.lit(AssetVisibility.Timeline), sql.lit(AssetVisibility.Hidden)])
+      .where((eb) => {
+        const shared = eb.exists(
+          eb
+            .selectFrom('folder_user')
+            .select(sql.lit(1).as('exists'))
+            .where('folder_user.folderId', '=', sql<string>`any(folder.ancestors)`)
+            .where('folder_user.userId', '=', asUuid(userId))
+            .$if(!!permission, (qb) => qb.where(`folder_user.${permission!}`, '=', true)),
+        );
+        const isGrantedToOwner = permission !== 'canEdit' && permission !== 'canShare';
+        return isGrantedToOwner ? eb.or([eb('folder.ownerId', '=', asUuid(userId)), shared]) : shared;
+      })
+      .execute();
+
+    const allowedIds = new Set<string>();
+    for (const { id, livePhotoVideoId } of rows) {
+      if (assetIds.has(id)) {
+        allowedIds.add(id);
+      }
+      if (livePhotoVideoId && assetIds.has(livePhotoVideoId)) {
+        allowedIds.add(livePhotoVideoId);
+      }
+    }
+    return allowedIds;
   }
 }
 
@@ -679,6 +729,37 @@ class WorkflowAccess {
   }
 }
 
+class FolderAccess {
+  constructor(private db: Kysely<DB>) {}
+
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID_SET] })
+  @ChunkedSet({ paramIndex: 1 })
+  async checkViewAccess(userId: string, folderIds: Set<string>): Promise<Set<string>> {
+    if (folderIds.size === 0) {
+      return new Set<string>();
+    }
+
+    const folders = await this.db
+      .selectFrom('folder')
+      .select('folder.id')
+      .where('folder.id', '=', anyUuid([...folderIds]))
+      .where((eb) =>
+        eb.or([
+          eb('folder.ownerId', '=', asUuid(userId)),
+          eb.exists(
+            eb
+              .selectFrom('folder_user')
+              .select(sql.lit(1).as('exists'))
+              .where('folder_user.folderId', '=', sql<string>`any(folder.ancestors)`)
+              .where('folder_user.userId', '=', asUuid(userId)),
+          ),
+        ]),
+      )
+      .execute();
+    return new Set(folders.map(({ id }) => id));
+  }
+}
+
 @Injectable()
 export class AccessRepository {
   activity: ActivityAccess;
@@ -687,6 +768,7 @@ export class AccessRepository {
   assetFile: AssetFileAccess;
   authDevice: AuthDeviceAccess;
   duplicate: DuplicateAccess;
+  folder: FolderAccess;
   memory: MemoryAccess;
   notification: NotificationAccess;
   clusterGroup: ClusterGroupAccess;
@@ -707,6 +789,7 @@ export class AccessRepository {
     this.assetFile = new AssetFileAccess(db);
     this.authDevice = new AuthDeviceAccess(db);
     this.duplicate = new DuplicateAccess(db);
+    this.folder = new FolderAccess(db);
     this.memory = new MemoryAccess(db);
     this.notification = new NotificationAccess(db);
     this.clusterGroup = new ClusterGroupAccess(db);

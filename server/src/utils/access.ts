@@ -195,7 +195,9 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
       );
-      return isOwner.union(isAlbum).union(isPartner);
+      const allowed = isOwner.union(isAlbum).union(isPartner);
+      const isFolder = await access.asset.checkFolderAccess(auth.user.id, ids.difference(allowed));
+      return allowed.union(isFolder);
     }
 
     case Permission.AssetShare: {
@@ -205,7 +207,9 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
       );
-      return isOwner.union(isAlbum).union(isPartner);
+      const allowed = isOwner.union(isAlbum).union(isPartner);
+      const isFolder = await access.asset.checkFolderAccess(auth.user.id, ids.difference(allowed), 'canShare');
+      return allowed.union(isFolder);
     }
 
     case Permission.AssetFileDownload: {
@@ -219,7 +223,9 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
       );
-      return isOwner.union(isAlbum).union(isPartner);
+      const allowed = isOwner.union(isAlbum).union(isPartner);
+      const isFolder = await access.asset.checkFolderAccess(auth.user.id, ids.difference(allowed));
+      return allowed.union(isFolder);
     }
 
     case Permission.AssetDownload: {
@@ -229,15 +235,21 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
         auth.user.id,
         ids.difference(isOwner).difference(isAlbum),
       );
-      return isOwner.union(isAlbum).union(isPartner);
+      const allowed = isOwner.union(isAlbum).union(isPartner);
+      const isFolder = await access.asset.checkFolderAccess(auth.user.id, ids.difference(allowed), 'canDownload');
+      return allowed.union(isFolder);
     }
 
     case Permission.AssetUpdate: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      const isFolder = await access.asset.checkFolderAccess(auth.user.id, ids.difference(isOwner), 'canEdit');
+      return isOwner.union(isFolder);
     }
 
     case Permission.AssetDelete: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+      const isFolder = await access.asset.checkFolderAccess(auth.user.id, ids.difference(isOwner), 'canEdit');
+      return isOwner.union(isFolder);
     }
 
     case Permission.AssetCopy: {
@@ -357,6 +369,10 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     case Permission.TagUpdate:
     case Permission.TagDelete: {
       return await access.tag.checkOwnerAccess(auth.user.id, ids);
+    }
+
+    case Permission.FolderRead: {
+      return access.folder.checkViewAccess(auth.user.id, ids);
     }
 
     case Permission.TimelineRead: {
