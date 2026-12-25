@@ -39,6 +39,7 @@ import {
   getFileNameWithoutExtension,
   getFilenameExtension,
 } from 'src/utils/file.js';
+import { requireHostStorage } from 'src/utils/host-policy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { fromChecksum } from 'src/utils/request.js';
 
@@ -145,6 +146,9 @@ export class AssetMediaService extends BaseService {
       });
 
       requireQuota(auth, file.size);
+      await requireHostStorage({ user: this.userRepository, storage: this.storageRepository }, file.size, {
+        isStored: true,
+      });
 
       if (dto.livePhotoVideoId) {
         await requireLivePhotoAccess(this.accessRepository, auth, dto.livePhotoVideoId);

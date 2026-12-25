@@ -308,6 +308,14 @@ export class UserRepository {
     return Number(result.count);
   }
 
+  async getTotalUsage(): Promise<number> {
+    const { usage } = await this.db
+      .selectFrom('user')
+      .select((eb) => eb.fn.coalesce(eb.fn.sum<number>('user.quotaUsageInBytes'), eb.lit(0)).as('usage'))
+      .executeTakeFirstOrThrow();
+    return Number(usage);
+  }
+
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.NUMBER] })
   async updateUsage(id: string, delta: number): Promise<void> {
     await this.db

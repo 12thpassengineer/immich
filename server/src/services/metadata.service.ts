@@ -32,6 +32,7 @@ import type { JobOf } from 'src/types.js';
 import { getAssetFiles } from 'src/utils/asset.util.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
 import { mergeTimeZone } from 'src/utils/date.js';
+import { canWrite } from 'src/utils/host-policy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, isFaceImportEnabled } from 'src/utils/misc.js';
 import { upsertTags } from 'src/utils/tag.js';
@@ -524,6 +525,11 @@ export class MetadataService extends BaseService {
     );
 
     if (Object.keys(exif).length === 0) {
+      return JobStatus.Skipped;
+    }
+
+    if (!canWrite(sidecarPath)) {
+      this.logger.debug(`Not writing ${sidecarPath}, as the folder is read-only`);
       return JobStatus.Skipped;
     }
 

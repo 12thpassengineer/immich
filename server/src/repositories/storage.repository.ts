@@ -18,6 +18,7 @@ import { PassThrough, Readable, Writable } from 'node:stream';
 import { createGunzip, createGzip } from 'node:zlib';
 import { CrawlOptionsDto, MatchOptionsDto, WalkOptionsDto } from 'src/dtos/library.dto.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { requireWritable } from 'src/utils/host-policy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
 export interface WatchEvents {
@@ -68,7 +69,8 @@ export class StorageRepository {
     return fs.readdir(folder, { withFileTypes: true });
   }
 
-  copyFile(source: string, target: string) {
+  async copyFile(source: string, target: string) {
+    requireWritable(target);
     return fs.copyFile(source, target);
   }
 
@@ -76,7 +78,8 @@ export class StorageRepository {
     return fs.stat(filepath);
   }
 
-  createFile(filepath: string, buffer: Buffer) {
+  async createFile(filepath: string, buffer: Buffer) {
+    requireWritable(filepath);
     return fs.writeFile(filepath, buffer, { flag: 'wx' });
   }
 
@@ -84,22 +87,27 @@ export class StorageRepository {
     filepath: string,
     { flags = 'wx', flush = true }: { flags?: 'wx' | 'w' | 'a'; flush?: boolean } = {},
   ): Writable {
+    requireWritable(filepath);
     return createWriteStream(filepath, { flags, flush, highWaterMark: 1024 * 1024 });
   }
 
-  createOrOverwriteFile(filepath: string, buffer: Buffer) {
+  async createOrOverwriteFile(filepath: string, buffer: Buffer) {
+    requireWritable(filepath);
     return fs.writeFile(filepath, buffer, { flag: 'w' });
   }
 
-  overwriteFile(filepath: string, buffer: Buffer) {
+  async overwriteFile(filepath: string, buffer: Buffer) {
+    requireWritable(filepath);
     return fs.writeFile(filepath, buffer, { flag: 'r+' });
   }
 
-  rename(source: string, target: string) {
+  async rename(source: string, target: string) {
+    requireWritable(source, target);
     return fs.rename(source, target);
   }
 
-  utimes(filepath: string, atime: Date, mtime: Date) {
+  async utimes(filepath: string, atime: Date, mtime: Date) {
+    requireWritable(filepath);
     return fs.utimes(filepath, atime, mtime);
   }
 
@@ -168,6 +176,7 @@ export class StorageRepository {
   }
 
   async unlink(file: string) {
+    requireWritable(file);
     try {
       await fs.unlink(file);
     } catch (error) {
@@ -180,10 +189,12 @@ export class StorageRepository {
   }
 
   async unlinkDir(folder: string, options: { recursive?: boolean; force?: boolean }) {
+    requireWritable(folder);
     await fs.rm(folder, { ...options, maxRetries: 5, retryDelay: 100 });
   }
 
   async removeEmptyDirs(directory: string, self: boolean = false) {
+    requireWritable(directory);
     // lstat does not follow symlinks (in contrast to stat)
     const stats = await fs.lstat(directory);
     if (!stats.isDirectory()) {
@@ -210,6 +221,7 @@ export class StorageRepository {
   }
 
   mkdirSync(filepath: string): void {
+    requireWritable(filepath);
     mkdirSync(filepath, { recursive: true });
   }
 

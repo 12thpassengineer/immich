@@ -19,6 +19,7 @@ import { UserStatsQueryResponse } from 'src/repositories/user.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
 import { asHumanReadable } from 'src/utils/bytes.js';
+import { getHostStorage } from 'src/utils/host-policy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import {
   isDuplicateDetectionEnabled,
@@ -69,16 +70,18 @@ export class ServerService extends BaseService {
   async getStorage(): Promise<ServerStorageResponseDto> {
     const libraryBase = StorageCore.getBaseFolder(StorageFolder.Library);
     const diskInfo = await this.storageRepository.checkDiskUsage(libraryBase);
+    const hostStorage = await getHostStorage({ user: this.userRepository, storage: this.storageRepository });
+    const { available, total, used } = hostStorage ?? { ...diskInfo, used: diskInfo.total - diskInfo.free };
 
-    const usagePercentage = (((diskInfo.total - diskInfo.free) / diskInfo.total) * 100).toFixed(2);
+    const usagePercentage = ((used / total) * 100).toFixed(2);
 
     const serverInfo = new ServerStorageResponseDto();
-    serverInfo.diskAvailable = asHumanReadable(diskInfo.available);
-    serverInfo.diskSize = asHumanReadable(diskInfo.total);
-    serverInfo.diskUse = asHumanReadable(diskInfo.total - diskInfo.free);
-    serverInfo.diskAvailableRaw = diskInfo.available;
-    serverInfo.diskSizeRaw = diskInfo.total;
-    serverInfo.diskUseRaw = diskInfo.total - diskInfo.free;
+    serverInfo.diskAvailable = asHumanReadable(available);
+    serverInfo.diskSize = asHumanReadable(total);
+    serverInfo.diskUse = asHumanReadable(used);
+    serverInfo.diskAvailableRaw = available;
+    serverInfo.diskSizeRaw = total;
+    serverInfo.diskUseRaw = used;
     serverInfo.diskUsagePercentage = Number(usagePercentage);
     return serverInfo;
   }

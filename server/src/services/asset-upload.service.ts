@@ -16,6 +16,7 @@ import type { ArgOf } from 'src/repositories/event.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobOf } from 'src/types.js';
 import { requireLivePhotoAccess, requireQuota, requireUploadAccess } from 'src/utils/access.js';
+import { requireHostStorage } from 'src/utils/host-policy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched } from 'src/utils/misc.js';
 
@@ -307,6 +308,9 @@ export class AssetUploadService extends BaseService {
 
     try {
       requireQuota(auth, uploadLength);
+      await requireHostStorage({ user: this.userRepository, storage: this.storageRepository }, uploadLength, {
+        isStored: false,
+      });
     } catch (error) {
       const duplicate = await this.assetUploadRepository.getByChecksum(auth.user.id, checksum, auth.sharedLink?.id);
       if (!duplicate) {

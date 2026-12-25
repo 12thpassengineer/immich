@@ -52,6 +52,7 @@ import {
 } from 'src/utils/asset.util.js';
 import { updateLockedColumns } from 'src/utils/database.js';
 import { extractTimeZone } from 'src/utils/date.js';
+import { canWrite } from 'src/utils/host-policy.js';
 import { batched, findOrFail } from 'src/utils/misc.js';
 import { transformOcrBoundingBox } from 'src/utils/transform.js';
 
@@ -297,7 +298,7 @@ export class AssetService extends BaseService {
     targetAsset: { id: string; files: AssetFile[]; originalPath: string };
   }) {
     const { sidecarFile: sourceFile } = getAssetFiles(sourceAsset.files);
-    if (!sourceFile?.path) {
+    if (!sourceFile?.path || !canWrite(targetAsset.originalPath)) {
       return;
     }
 

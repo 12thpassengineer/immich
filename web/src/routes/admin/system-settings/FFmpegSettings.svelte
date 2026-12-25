@@ -311,6 +311,10 @@
                   text: $t('admin.transcoding_acceleration_rkmpp'),
                 },
                 {
+                  value: TranscodeHWAccel.Amf,
+                  text: $t('admin.transcoding_acceleration_amf'),
+                },
+                {
                   value: TranscodeHWAccel.Disabled,
                   text: $t('disabled'),
                 },

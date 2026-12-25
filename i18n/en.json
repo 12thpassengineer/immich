@@ -427,6 +427,7 @@
     "theme_settings_description": "Manage customization of the Immich web interface",
     "thumbnail_generation_job": "Generate Thumbnails",
     "thumbnail_generation_job_description": "Generate large, small and blurred thumbnails for each asset, as well as thumbnails for each person",
+    "transcoding_acceleration_amf": "AMF (requires AMD GPU, Windows only)",
     "transcoding_acceleration_api": "Acceleration API",
     "transcoding_acceleration_api_description": "The API that will interact with your device to accelerate transcoding. This setting is 'best effort': it will fallback to software transcoding on failure. VP9 may or may not work depending on your hardware.",
     "transcoding_acceleration_nvenc": "NVENC (requires NVIDIA GPU)",

@@ -30,6 +30,7 @@ import type {
   VideoStreamInfo,
   VideoTuning,
 } from 'src/types.js';
+import { isWindows } from 'src/utils/platform.js';
 
 export const isVideoRotated = (videoStream: VideoStreamInfo): boolean => Math.abs(videoStream.rotation) === 90;
 
@@ -135,6 +136,10 @@ export class BaseConfig implements VideoCodecSWConfig {
         handler = config.accelDecode
           ? new RkmppHwDecodeConfig(config, interfaces, tune)
           : new RkmppSwDecodeConfig(config, interfaces, tune);
+        break;
+      }
+      case TranscodeHardwareAcceleration.Amf: {
+        handler = new AmfConfig(config, interfaces, tune);
         break;
       }
       default: {
@@ -476,6 +481,10 @@ export class BaseHWConfig extends BaseConfig {
     return `/dev/dri/${deviceName}`;
   }
 
+  getWindowsAdapter() {
+    return /^\d+$/.test(this.config.preferredHwDevice) ? this.config.preferredHwDevice : '0';
+  }
+
   getVideoCodec(): string {
     return `${this.config.targetVideoCodec}_${this.config.accel}`;
   }
@@ -793,6 +802,10 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
 }
 
 export class QsvSwDecodeConfig extends BaseHWConfig {
+  getDevice(interfaces: VideoInterfaces) {
+    return isWindows ? this.getWindowsAdapter() : super.getDevice(interfaces);
+  }
+
   getBaseInputOptions() {
     return ['-init_hw_device', `qsv=hw,child_device=${this.device}`, '-filter_hw_device', 'hw'];
   }
@@ -1155,5 +1168,59 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
       return [`scale_rkrga=${this.getScaling(videoStream)}:format=nv12:afbc=1:async_depth=4`];
     }
     return [];
+  }
+}
+
+export class AmfConfig extends BaseHWConfig {
+  getDevice() {
+    return this.getWindowsAdapter();
+  }
+
+  getBaseInputOptions() {
+    return ['-init_hw_device', `d3d11va=amf:${this.device}`, '-filter_hw_device', 'amf'];
+  }
+
+  getFilterOptions(videoStream: VideoStreamInfo) {
+    const options = this.shouldScale(videoStream) ? [`scale=${this.getScaling(videoStream)}`] : [];
+    return [...options, ...this.getToneMapping(videoStream), 'format=nv12', 'hwupload'];
+  }
+
+  getToneMapping(videoStream: VideoStreamInfo) {
+    return super.getToneMapping(videoStream, 'nv12');
+  }
+
+  getPresetOptions() {
+    const presetIndex = this.getPresetIndex();
+    if (presetIndex < 0) {
+      return [];
+    }
+    return ['-quality', ['quality', 'balanced', 'speed'][Math.floor(presetIndex / 3)]];
+  }
+
+  getBitrateOptions() {
+    const { max, target, unit } = this.getBitrateDistribution();
+    if (max > 0) {
+      return [
+        '-rc',
+        'vbr_peak',
+        '-b:v',
+        `${target}${unit}`,
+        '-maxrate',
+        `${max}${unit}`,
+        '-bufsize',
+        `${max * 2}${unit}`,
+      ];
+    }
+
+    const quality = this.config.targetVideoCodec === VideoCodec.Av1 ? this.config.crf * 4 : this.config.crf;
+    return ['-rc', 'cqp', '-qp_i', String(quality), '-qp_p', String(quality)];
+  }
+
+  getEncoderOptions(): string[] {
+    const out = this.getOutputThreadOptions();
+    if (this.tune.strictGop) {
+      out.push('-forced_idr', '1');
+    }
+    return out;
   }
 }

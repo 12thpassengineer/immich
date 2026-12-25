@@ -585,6 +585,7 @@ export enum TranscodeHardwareAcceleration {
   Qsv = 'qsv',
   Vaapi = 'vaapi',
   Rkmpp = 'rkmpp',
+  Amf = 'amf',
   Disabled = 'disabled',
 }
 

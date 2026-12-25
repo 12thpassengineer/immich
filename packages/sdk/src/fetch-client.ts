@@ -8626,6 +8626,7 @@ export enum TranscodeHWAccel {
     Qsv = "qsv",
     Vaapi = "vaapi",
     Rkmpp = "rkmpp",
+    Amf = "amf",
     Disabled = "disabled"
 }
 export enum AudioCodec {
