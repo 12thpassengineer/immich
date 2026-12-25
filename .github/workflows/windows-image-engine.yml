@@ -1,0 +1,119 @@
+name: Windows image engine
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/windows-app]
+    paths:
+      - 'windows/checks/image-engine.mjs'
+      - 'native/**'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUST_VERSION: 1.99.1
+  PNPM_VERSION: 12.26.0
+  VIPS_VERSION: 8.19.0
+  PGVECTOR_VERSION: v0.8.7
+  VALKEY_VERSION: 9.0.9
+  WALKRS_VERSION: walkrs-v0.0.17
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  image-library:
+    name: Image library with iPhone photo support
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: libvips.zip
+          key: libvips-hevc-win-x64-${{ env.VIPS_VERSION }}
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "v$VIPS_VERSION" https://github.com/libvips/build-win64-mxe.git builder
+          cd builder
+          ./build.sh --with-hevc --target x86_64-w64-mingw32.shared vips-all
+          find . -name 'vips-dev-*.zip' -print
+          cp "$(find . -name 'vips-dev-*all*.zip' | head -n 1)" ../libvips.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libvips
+          path: libvips.zip
+          retention-days: 7
+
+  image-engine:
+    name: Image engine and server build
+    needs: image-library
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install build tools
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm install --global "pnpm@$env:PNPM_VERSION"
+          rustup toolchain install $env:RUST_VERSION --profile minimal
+          choco install nasm --yes --no-progress
+          'C:\Program Files\NASM' >> $env:GITHUB_PATH
+
+      - name: Get libvips
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name libvips --dir $env:RUNNER_TEMP
+          Expand-Archive "$env:RUNNER_TEMP\libvips.zip" "$env:RUNNER_TEMP\vips"
+          $root = (Get-ChildItem "$env:RUNNER_TEMP\vips" -Directory | Select-Object -First 1).FullName
+          "VIPS_ROOT=$root" >> $env:GITHUB_ENV
+          "$root\bin" >> $env:GITHUB_PATH
+          Get-ChildItem "$root\lib\*.lib" | Select-Object -ExpandProperty Name
+
+      - name: Build the image engine
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:RUSTUP_TOOLCHAIN = "$env:RUST_VERSION-x86_64-pc-windows-msvc"
+          $env:RUSTFLAGS = "-L native=$env:VIPS_ROOT\lib -l dylib=libglib-2.0 -l dylib=libgobject-2.0"
+          pnpm --filter '@immich/native-core' install --frozen-lockfile
+          pnpm --filter '@immich/native-core' run build --target x86_64-pc-windows-msvc
+          Get-ChildItem native/crates/native_core_node/dist
+
+      - name: Decode real photos
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $samples = "$env:RUNNER_TEMP\samples"
+          New-Item -ItemType Directory $samples | Out-Null
+          $files = 'formats/heic/IMG_2682.heic', 'formats/avif/8bit-sRGB.avif', 'formats/jxl/8bit-sRGB.jxl',
+            'formats/raw/Canon/EOS_30D.CR2', 'formats/raw/Nikon/D80/glarus.nef',
+            'formats/raw/Apple/iPhone_15_Pro/Apple_iPhone15_pro_jpegxl_linear_no_opcodes.dng'
+          foreach ($file in $files) {
+            Invoke-WebRequest "https://raw.githubusercontent.com/immich-app/test-assets/main/$file" -OutFile "$samples\$(Split-Path $file -Leaf)"
+          }
+          node windows/checks/image-engine.mjs native/crates/native_core_node/dist/index.js $samples
+
+      - name: Build the server
+        if: ${{ !cancelled() }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          pnpm --filter '@immich/sdk' --filter '@immich/plugin-sdk' --filter immich install --frozen-lockfile
+          pnpm --filter '@immich/sdk' build
+          pnpm --filter '@immich/plugin-sdk' build
+          pnpm --filter immich build
+          Get-Item server/dist/main.js
