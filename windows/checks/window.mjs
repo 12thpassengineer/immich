@@ -45,29 +45,30 @@ const connect = () =>
     return page;
   }, 60);
 
-/** Uses the real Windows folder dialog: goes to the folder by typing its path, then presses "Select Folder". */
-const chooseFolder = async (title, folder) => {
-  const typed = folder.replaceAll(/[+^%~(){}[\]]/g, '{$&}').replaceAll("'", "''");
-  const inDialog = (action) =>
-    powershell(`Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-      $element = [System.Windows.Automation.AutomationElement]
-      $all = [System.Windows.Automation.Condition]::TrueCondition
-      $named = New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, '${title}')
-      $dialog = $element::RootElement.FindFirst('Descendants', $named)
-      if (-not $dialog) { 'closed'; exit }
-      $shell = New-Object -ComObject WScript.Shell
-      ${action}`);
-  await until(`the dialog "${title}"`, () => inDialog("'open'") === 'open', 30);
-  inDialog(`$dialog.SetFocus(); Start-Sleep -Milliseconds 400; $shell.SendKeys('${typed}{ENTER}'); Start-Sleep -Milliseconds 1200`);
-  const pressSelect = `$button = $dialog.FindAll('Descendants', $all) | Where-Object { $_.Current.Name -eq 'Select Folder' } | Select-Object -First 1
-      if ($button) { $button.SetFocus(); Start-Sleep -Milliseconds 200; $shell.SendKeys(' ') }
-      Start-Sleep -Milliseconds 800
-      'open'`;
-  await until('the dialog to close', () => inDialog(pressSelect) === 'closed', 20).catch((error) => {
-    console.error(inDialog("$dialog.FindAll('Descendants', $all) | ForEach-Object { \"$($_.Current.ControlType.ProgrammaticName) [$($_.Current.AutomationId)] $($_.Current.Name)\" } | Select-Object -First 90"));
-    throw error;
-  });
-};
+/** Fills in the real Windows folder dialog and presses its "Select Folder" button. */
+const chooseFolder = (title, folder) =>
+  until(
+    `the dialog "${title}"`,
+    () =>
+      powershell(`$ErrorActionPreference = 'Stop'
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        Add-Type -Namespace Windows -Name Messages -MemberDefinition '
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr first, string text);
+          [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, int message, IntPtr first, IntPtr second);'
+        $element = [System.Windows.Automation.AutomationElement]
+        function Find($parent, $scope, $property, $value) {
+          $parent.FindFirst($scope, (New-Object System.Windows.Automation.PropertyCondition($property, $value)))
+        }
+        $dialog = Find $element::RootElement 'Descendants' $element::NameProperty '${title}'
+        if ($dialog) {
+          $field = (Find $dialog 'Descendants' $element::AutomationIdProperty '1152').Current.NativeWindowHandle
+          $button = (Find $dialog 'Descendants' $element::NameProperty 'Select Folder').Current.NativeWindowHandle
+          [void][Windows.Messages]::SendMessage($field, 0x000C, [IntPtr]::Zero, '${folder.replaceAll("'", "''")}')
+          [void][Windows.Messages]::PostMessage($button, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+          'chosen'
+        }`) === 'chosen',
+    30,
+  );
 const heading = (page, name, timeout = 30_000) =>
   page.getByRole('heading', { level: 1, name }).waitFor({ timeout });
 
