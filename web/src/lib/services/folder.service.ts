@@ -1,4 +1,5 @@
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+import { uploadManager } from '#lib/managers/upload-manager.svelte.ts';
 import FolderConnectModal from '#lib/modals/FolderConnectModal.svelte';
 import FolderNameModal from '#lib/modals/FolderNameModal.svelte';
 import FolderPickerModal from '#lib/modals/FolderPickerModal.svelte';
@@ -34,7 +35,6 @@ import {
 } from '@mdi/js';
 import type { MessageFormatter } from 'svelte-i18n';
 import { goto } from '$app/navigation';
-import { uploadManager } from '#lib/managers/upload-manager.svelte.ts';
 
 export const getFolderActions = ($t: MessageFormatter, folder?: FolderResponseDto) => {
   const isOwner = !!folder && folder.owner.id === authManager.user.id;

@@ -50,7 +50,18 @@
   let timelineManager = $state<TimelineManager>() as TimelineManager;
   const options = $derived({ folderId: folder?.id });
 
-  const { Create, Upload, UploadPhotos, Connect, Share, Timeline: ShowInTimeline, Rename, Move, Delete, Leave } = $derived(getFolderActions($t, folder));
+  const {
+    Create,
+    Upload,
+    UploadPhotos,
+    Connect,
+    Share,
+    Timeline: ShowInTimeline,
+    Rename,
+    Move,
+    Delete,
+    Leave,
+  } = $derived(getFolderActions($t, folder));
 </script>
 
 {#snippet section(title: string, items: typeof folders)}

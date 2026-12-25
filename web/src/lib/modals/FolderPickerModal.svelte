@@ -33,7 +33,13 @@
   {#if folders.some((folder) => isAllowed(folder))}
     <ul class="max-h-96 overflow-y-auto">
       {#each getChildFolders(folders, null) as folder (folder.id)}
-        <FolderPickerItem {folder} {folders} selectedId={selected?.id} {isAllowed} onSelect={(value) => (selected = value)} />
+        <FolderPickerItem
+          {folder}
+          {folders}
+          selectedId={selected?.id}
+          {isAllowed}
+          onSelect={(value) => (selected = value)}
+        />
       {/each}
     </ul>
   {:else}
