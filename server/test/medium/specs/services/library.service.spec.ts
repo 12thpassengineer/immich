@@ -65,7 +65,8 @@ class LibraryTestContext extends MediumTestContext<typeof LibraryService> {
     super(LibraryService, {
       database,
       real: [
-        FolderRepository, AssetRepository,
+        FolderRepository,
+        AssetRepository,
         AssetJobRepository,
         CryptoRepository,
         LibraryRepository,

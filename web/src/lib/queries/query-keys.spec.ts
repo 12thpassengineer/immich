@@ -1,5 +1,4 @@
 import { getActivitiesQuery, getActivityStatisticsQuery, getMyLikeQuery } from '#lib/queries/activity.query.ts';
-import { getFolderUsersQuery, getFoldersQuery } from '#lib/queries/folder.query.ts';
 import {
   getAlbumContributionsQuery,
   getAlbumInfoQuery,
@@ -36,6 +35,7 @@ import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
 import { getDatabaseBackupsQuery } from '#lib/queries/database-backup.query.ts';
 import { getAssetDuplicatesQuery } from '#lib/queries/duplicate.query.ts';
 import { getFacesQuery } from '#lib/queries/face.query.ts';
+import { getFolderUsersQuery, getFoldersQuery } from '#lib/queries/folder.query.ts';
 import { getIntegrityReportQuery, getIntegrityReportSummaryQuery } from '#lib/queries/integrity-admin.query.ts';
 import { getAllLibrariesQuery, getLibraryQuery, getLibraryStatisticsQuery } from '#lib/queries/library.query.ts';
 import { detectPriorInstallQuery, getMaintenanceStatusQuery } from '#lib/queries/maintenance.query.ts';
@@ -71,11 +71,11 @@ import {
 } from '#lib/queries/search.query.ts';
 import {
   getAboutInfoQuery,
+  getHostUsageQuery,
   getServerConfigQuery,
   getServerFeaturesQuery,
   getServerStatisticsQuery,
   getServerVersionQuery,
-  getHostUsageQuery,
   getStorageQuery,
   getSupportedMediaTypesQuery,
   getVersionHistoryQuery,

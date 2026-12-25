@@ -51,8 +51,8 @@ export class FolderService extends BaseService {
         canView: isOwner || isShared,
         canManage: canManage || canShare === true,
         inTimeline: folder.inTimeline ?? null,
-        assetCount: (folder.assetCount ?? 0),
-        userCount: (folder.userCount ?? 0),
+        assetCount: folder.assetCount ?? 0,
+        userCount: folder.userCount ?? 0,
         permissions: isOwner
           ? { ...EVERYTHING, canAdd: !isExternal, canShare: canManage || canShare === true }
           : {

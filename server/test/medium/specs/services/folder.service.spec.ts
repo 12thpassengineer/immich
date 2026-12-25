@@ -76,7 +76,7 @@ const getBuckets = (auth: Auth, dto: { withPartners?: boolean; folderId?: string
 };
 const countPhotos = async (auth: Auth, dto: { withPartners?: boolean; folderId?: string }) => {
   const buckets = await getBuckets(auth, dto);
-  return buckets.reduce((sum, { count }) => sum + Number(count), 0);
+  return buckets.reduce((sum, { count }) => sum + count, 0);
 };
 
 const findGoa = async (sut: FolderService, auth: Auth) => {

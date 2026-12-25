@@ -1,5 +1,5 @@
-import { getFoldersQuery } from '#lib/queries/folder.query.ts';
 import { queryClient } from '#lib/queries/client.ts';
+import { getFoldersQuery } from '#lib/queries/folder.query.ts';
 import { authenticate } from '#lib/utils/auth.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
 import type { PageLoad } from './$types';

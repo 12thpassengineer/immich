@@ -25621,6 +25621,47 @@
         ],
         "type": "integer"
       },
+      "HostProgressDto": {
+        "properties": {
+          "completed": {
+            "description": "Number of files that are done",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "name": {
+            "$ref": "#/components/schemas/HostProgressName"
+          },
+          "remaining": {
+            "description": "Number of files that are left",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "total": {
+            "description": "Number of files in this batch",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "completed",
+          "name",
+          "remaining",
+          "total"
+        ],
+        "type": "object"
+      },
+      "HostProgressName": {
+        "description": "Kind of work",
+        "enum": [
+          "imports",
+          "thumbnails",
+          "videos"
+        ],
+        "type": "string"
+      },
       "HostUsageDto": {
         "properties": {
           "cpuLimitPercent": {
@@ -25676,6 +25717,13 @@
       },
       "HostUsageResponseDto": {
         "properties": {
+          "progress": {
+            "description": "Work that is going on now",
+            "items": {
+              "$ref": "#/components/schemas/HostProgressDto"
+            },
+            "type": "array"
+          },
           "usage": {
             "anyOf": [
               {
@@ -25689,6 +25737,7 @@
           }
         },
         "required": [
+          "progress",
           "usage"
         ],
         "type": "object"

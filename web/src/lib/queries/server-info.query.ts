@@ -1,11 +1,11 @@
 import { QueryKeys } from '#lib/queries/query-keys.ts';
 import {
   getAboutInfo,
+  getHostUsage,
   getServerConfig,
   getServerFeatures,
   getServerStatistics,
   getServerVersion,
-  getHostUsage,
   getStorage,
   getSupportedMediaTypes,
   getVersionHistory,

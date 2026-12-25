@@ -3102,6 +3102,15 @@ export type ServerFeaturesDto = {
     /** Whether trash feature is enabled */
     trash: boolean;
 };
+export type HostProgressDto = {
+    /** Number of files that are done */
+    completed: number;
+    name: HostProgressName;
+    /** Number of files that are left */
+    remaining: number;
+    /** Number of files in this batch */
+    total: number;
+};
 export type HostUsageDto = {
     /** Share of the processor Immich may use */
     cpuLimitPercent: number;
@@ -3119,6 +3128,8 @@ export type HostUsageDto = {
     memoryPercent: number;
 };
 export type HostUsageResponseDto = {
+    /** Work that is going on now */
+    progress: HostProgressDto[];
     /** Current usage, or null if it is not measured on this server */
     usage: HostUsageDto | null;
 };
@@ -9400,6 +9411,11 @@ export enum SearchSuggestionType {
     CameraMake = "camera-make",
     CameraModel = "camera-model",
     CameraLensModel = "camera-lens-model"
+}
+export enum HostProgressName {
+    Imports = "imports",
+    Thumbnails = "thumbnails",
+    Videos = "videos"
 }
 export enum SharedLinkType {
     Album = "ALBUM",

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { Field, FormModal, Input } from '@immich/ui';
   import { mdiFolderOutline } from '@mdi/js';
-  import { t } from 'svelte-i18n';
   import { untrack } from 'svelte';
+  import { t } from 'svelte-i18n';
 
   type Props = {
     title: string;
