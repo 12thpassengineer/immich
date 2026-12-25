@@ -1,0 +1,49 @@
+name: Windows vault check
+on:
+  push:
+    branches: [feature/windows-app]
+    paths: ['.github/workflows/windows-vault.yml']
+permissions: {}
+jobs:
+  vault:
+    name: Vault (${{ matrix.close }})
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        close: [kill, exit, kill-fast]
+    steps:
+      - shell: pwsh
+        run: |
+          $base = 'https://github.com/bailey27/cppcryptfs/releases/download/v1.4.5.2'
+          $dir = "$env:RUNNER_TEMP\v"; New-Item -ItemType Directory $dir, "$dir\c" | Out-Null
+          foreach ($url in "$base/cppcryptfs.exe", "$base/cppcryptfsctl.exe", 'https://github.com/dokan-dev/dokany/releases/download/v2.3.1.1000/Dokan_x64.msi') { Invoke-WebRequest $url -OutFile "$dir\$(Split-Path $url -Leaf)" -MaximumRetryCount 5 -RetryIntervalSec 5 }
+          Start-Process msiexec -ArgumentList '/i', "$dir\Dokan_x64.msi", '/quiet', '/norestart' -Wait
+          'key', 'key' | & "$dir\cppcryptfsctl.exe" "--init=$dir\c" | Out-Null
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $all = [System.Windows.Automation.Condition]::TrueCondition
+          function Show-Windows {
+            $ids = (Get-Process cppcryptfs -ErrorAction SilentlyContinue).Id
+            [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $all) | Where-Object { $_.Current.ProcessId -in $ids } | ForEach-Object {
+              "  window: $($_.Current.Name)"
+              $_.FindAll('Descendants', $all) | Select-Object -First 25 | ForEach-Object { "     $($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" } }
+          }
+          foreach ($round in 1..4) {
+            Start-Process "$dir\cppcryptfs.exe" '--tray'
+            if ('${{ matrix.close }}' -ne 'kill-fast') { Start-Sleep 2 }
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            do {
+              $ctl = Start-Process "$dir\cppcryptfsctl.exe" "--mount=$dir\c", '--drive=V', '--password=key' -PassThru -WindowStyle Hidden
+              $done = $ctl.WaitForExit(12000)
+            } while ($done -and $ctl.ExitCode -eq 2 -and $watch.Elapsed.TotalSeconds -lt 15)
+            "round $round, $('${{ matrix.close }}'): finished $done, code $($ctl.ExitCode), drive $(Test-Path V:\), $($watch.ElapsedMilliseconds) ms"
+            if (-not $done) { Show-Windows; $ctl.Kill() }
+            Set-Content V:\a.txt 'x' -ErrorAction SilentlyContinue
+            & "$dir\cppcryptfsctl.exe" --unmount=V --force | Out-Null
+            "  unmounted: $(-not (Test-Path V:\))"
+            if ('${{ matrix.close }}' -eq 'exit') { & "$dir\cppcryptfsctl.exe" --exit | Out-Null; Start-Sleep 1; "  still there: $([bool](Get-Process cppcryptfs -ErrorAction SilentlyContinue))" }
+            Get-Process cppcryptfs -ErrorAction SilentlyContinue | Stop-Process -Force
+            if ('${{ matrix.close }}' -ne 'kill-fast') { Start-Sleep 1 }
+          }
+          Get-ItemProperty HKCU:\Software\cppcryptfs\* -ErrorAction SilentlyContinue | Out-String
