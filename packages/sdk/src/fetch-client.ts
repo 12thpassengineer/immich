@@ -1932,6 +1932,8 @@ export type FolderResponseDto = {
     inTimeline: boolean | null;
     /** Is part of an external library */
     isExternal: boolean;
+    /** The files on the computer cannot be changed */
+    isReadOnly: boolean;
     /** Is shared with the user by someone else */
     isShared: boolean;
     /** Folder name */
@@ -1953,7 +1955,9 @@ export type FolderCreateDto = {
 };
 export type FolderUpdateDto = {
     /** Folder name */
-    name: string;
+    name?: string;
+    /** Folder to move it to, or null for the top level */
+    parentId?: string | null;
 };
 export type FolderTimelineDto = {
     /** Show the folder in the timeline */

@@ -8,6 +8,7 @@ select
   "folder"."parentId",
   "folder"."name",
   "folder"."path",
+  "folder"."deletedAt",
   "access"."shares",
   "access"."canDownload",
   "access"."canAdd",
@@ -128,6 +129,53 @@ from
   inner join "folder_user" on "folder_user"."folderId" = "related"."id"
 where
   "folder"."id" = $1::uuid
+
+-- FolderRepository.getAssetsToMove
+select
+  "asset"."id",
+  "asset"."ownerId",
+  "asset"."libraryId",
+  "asset"."originalPath",
+  "asset"."originalFileName",
+  "asset"."livePhotoVideoId",
+  "folder_asset"."folderId",
+  "sidecar"."path" as "sidecarPath"
+from
+  "asset"
+  left join "folder_asset" on "folder_asset"."assetId" = "asset"."id"
+  left join "asset_file" as "sidecar" on "sidecar"."assetId" = "asset"."id"
+  and "sidecar"."type" = 'sidecar'
+  and "sidecar"."isEdited" = $1
+where
+  "asset"."id" = any ($2::uuid[])
+
+-- FolderRepository.getAssetIds
+select
+  "asset"."id"
+from
+  "asset"
+  inner join "folder_asset" on "folder_asset"."assetId" = "asset"."id"
+  inner join "folder" on "folder"."id" = "folder_asset"."folderId"
+where
+  "folder"."ancestors" @> array[$1]::uuid[]
+  and "asset"."deletedAt" is null
+
+-- FolderRepository.hide
+update "folder"
+set
+  "deletedAt" = $1
+where
+  "ancestors" @> array[$2]::uuid[]
+
+-- FolderRepository.isPathTaken
+select
+  "id"
+from
+  "folder"
+where
+  "ownerId" = $1::uuid
+  and "libraryId" is null
+  and "path" = $2
 
 -- FolderRepository.delete
 delete from "folder"

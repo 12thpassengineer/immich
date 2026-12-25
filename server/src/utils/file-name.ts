@@ -10,6 +10,9 @@ export const isValidFileName = (name: string) =>
   !/[. ]$/.test(name);
 
 export const toFileName = (name: string) => {
-  const cleaned = name.replaceAll(/[\\/]/g, '_').replaceAll(WINDOWS_CHARACTERS, '_').replace(/[. ]+$/, '');
+  const cleaned = name
+    .replaceAll(/[\\/]/g, '_')
+    .replaceAll(WINDOWS_CHARACTERS, '_')
+    .replace(/[. ]+$/, '');
   return isValidFileName(cleaned) ? cleaned : `_${cleaned}`;
 };

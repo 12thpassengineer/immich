@@ -25488,6 +25488,10 @@
             "description": "Is part of an external library",
             "type": "boolean"
           },
+          "isReadOnly": {
+            "description": "The files on the computer cannot be changed",
+            "type": "boolean"
+          },
           "isShared": {
             "description": "Is shared with the user by someone else",
             "type": "boolean"
@@ -25529,6 +25533,7 @@
           "id",
           "inTimeline",
           "isExternal",
+          "isReadOnly",
           "isShared",
           "name",
           "owner",
@@ -25558,11 +25563,17 @@
             "maxLength": 255,
             "minLength": 1,
             "type": "string"
+          },
+          "parentId": {
+            "description": "Folder to move it to, or null for the top level",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "required": [
-          "name"
-        ],
         "type": "object"
       },
       "FolderUserResponseDto": {

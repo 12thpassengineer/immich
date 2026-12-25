@@ -1,5 +1,14 @@
 import { Kysely } from 'kysely';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AssetFileType, AssetStatus, ChecksumAlgorithm } from 'src/enum.js';
@@ -90,8 +99,7 @@ const setup = async () => {
     const folders = await sut.getAll(auth);
     return folders.find((folder) => folder.name === name)!;
   };
-  const read = (id: string) =>
-    database.selectFrom('asset').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
+  const read = (id: string) => database.selectFrom('asset').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
   const expectPhoto = async (id: string, path: string) => {
     const asset = await read(id);
     const expected = join(library, path);

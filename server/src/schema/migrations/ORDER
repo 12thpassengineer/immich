@@ -116,3 +116,4 @@
 1797014469784-CreateAssetUploadTable
 1797515777101-RemoveAssetReplacePermission
 1798192050492-CreateFolderTables
+1798198668775-AddFolderDeletedAt

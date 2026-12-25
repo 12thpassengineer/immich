@@ -39,7 +39,7 @@ export class FolderService extends BaseService {
     const used = new Set<string>();
     const parents = new Map(folders.map(({ id, parentId }) => [id, parentId]));
     for (const { id, assetCount } of folders) {
-      for (let current: string | null | undefined = Number(assetCount) > 0 ? id : null; current; ) {
+      for (let current: string | null | undefined = Number(assetCount) > 0 ? id : null; current;) {
         used.add(current);
         current = parents.get(current);
       }
@@ -257,10 +257,12 @@ export class FolderService extends BaseService {
       ),
     );
 
-    if (!asset.libraryId) {
-      await this.userRepository.updateUsage(asset.ownerId, -size);
-      await this.jobRepository.queue({ name: JobName.SidecarCheck, data: { id: asset.id, source: 'upload' } });
+    if (asset.libraryId) {
+      return;
     }
+
+    await this.userRepository.updateUsage(asset.ownerId, -size);
+    await this.jobRepository.queue({ name: JobName.SidecarCheck, data: { id: asset.id, source: 'upload' } });
   }
 
   private async moveFile(from: string, to: string) {
@@ -366,10 +368,12 @@ export class FolderService extends BaseService {
     if (parent.libraryId !== folder.libraryId || parent.ownerId !== folder.ownerId) {
       throw new BadRequestException('A folder can only be moved inside the same library');
     }
-    if (folder.libraryId) {
-      this.requireChangeable(parent);
-      await this.requirePermission(auth, parent, 'canEdit');
+    if (!folder.libraryId) {
+      return;
     }
+
+    this.requireChangeable(parent);
+    await this.requirePermission(auth, parent, 'canEdit');
   }
 
   async removeAssets(auth: AuthDto, id: string, { ids }: BulkIdsDto): Promise<void> {
