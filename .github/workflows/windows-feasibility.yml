@@ -5,11 +5,12 @@ on:
   push:
     branches: [feature/windows-app]
     paths:
-      - 'windows/checks/**'
+      - 'windows/**'
       - '.github/workflows/windows-feasibility.yml'
 
 permissions:
   contents: read
+  actions: read
 
 env:
   RUST_VERSION: 1.99.1
@@ -24,8 +25,36 @@ defaults:
     shell: pwsh
 
 jobs:
+  image-library:
+    name: Image library with iPhone photo support
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: libvips.zip
+          key: libvips-hevc-win-x64-${{ env.VIPS_VERSION }}
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "v$VIPS_VERSION" https://github.com/libvips/build-win64-mxe.git builder
+          cd builder
+          ./build.sh --with-hevc --target x86_64-w64-mingw32.shared vips-all
+          find . -name 'vips-dev-*.zip' -print
+          cp "$(find . -name 'vips-dev-*all*.zip' | head -n 1)" ../libvips.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libvips
+          path: libvips.zip
+          retention-days: 7
+
   image-engine:
     name: Image engine and server build
+    needs: image-library
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -50,8 +79,8 @@ jobs:
       - name: Get libvips
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          gh release download "v$env:VIPS_VERSION" --repo libvips/build-win64-mxe --pattern "vips-dev-x64-all-$env:VIPS_VERSION.zip" --dir $env:RUNNER_TEMP
-          Expand-Archive "$env:RUNNER_TEMP\vips-dev-x64-all-$env:VIPS_VERSION.zip" "$env:RUNNER_TEMP\vips"
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name libvips --dir $env:RUNNER_TEMP
+          Expand-Archive "$env:RUNNER_TEMP\libvips.zip" "$env:RUNNER_TEMP\vips"
           $root = (Get-ChildItem "$env:RUNNER_TEMP\vips" -Directory | Select-Object -First 1).FullName
           "VIPS_ROOT=$root" >> $env:GITHUB_ENV
           "$root\bin" >> $env:GITHUB_PATH
@@ -90,33 +119,46 @@ jobs:
           Get-Item server/dist/main.js
 
   folder-scanner:
-    name: Folder scanner
-    runs-on: windows-latest
+    name: Folder scanner (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: immich-app/walkrs
-          ref: ${{ env.WALKRS_VERSION }}
           persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26
+          node-version-file: .nvmrc
 
-      - name: Build
+      - name: Build with the Windows path fix
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          $folder = Join-Path $env:RUNNER_TEMP walkrs
+          git clone --depth 1 --branch $env:WALKRS_VERSION -c core.autocrlf=false https://github.com/immich-app/walkrs.git $folder
+          git -C $folder apply (Resolve-Path windows/patches/walkrs.patch).Path
           rustup toolchain install $env:RUST_VERSION --profile minimal
-          $env:RUSTUP_TOOLCHAIN = "$env:RUST_VERSION-x86_64-pc-windows-msvc"
+          rustup default $env:RUST_VERSION
           npm install --global "pnpm@$env:PNPM_VERSION"
+          Set-Location $folder
           pnpm install --frozen-lockfile --pm-on-fail=ignore --config.strict-dep-builds=false
           pnpm --pm-on-fail=ignore run build
-          Get-ChildItem dist
 
-      - name: Test
-        run: pnpm --pm-on-fail=ignore run test --run
+      - name: Test on Windows
+        if: runner.os == 'Windows'
+        run: node windows/checks/folder-scanner.mjs "$env:RUNNER_TEMP/walkrs/lib/index.js"
 
+      - name: Confirm Linux behaviour is unchanged
+        if: runner.os == 'Linux'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Set-Location (Join-Path $env:RUNNER_TEMP walkrs)
+          cargo test
+          pnpm --pm-on-fail=ignore run test --run
   database:
     name: Database with similarity search
     runs-on: windows-latest
