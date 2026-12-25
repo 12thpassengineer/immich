@@ -81,7 +81,7 @@ const createDatabase = async ({ databasePassword }) => {
   try {
     await run(postgres('initdb'), [
       ...['--pgdata', unfinished, '--username', 'postgres', '--pwfile', passwordFile, '--auth', 'scram-sha-256'],
-      ...['--encoding', 'UTF8', '--locale-provider', 'builtin', '--locale', 'C.UTF-8', '--data-checksums'],
+      ...['--encoding', 'UTF8', '--locale-provider', 'builtin', '--builtin-locale', 'C.UTF-8', '--locale', 'C', '--data-checksums'],
     ]);
   } finally {
     await rm(passwordFile, { force: true });
