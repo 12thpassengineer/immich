@@ -45,31 +45,29 @@ const connect = () =>
     return page;
   }, 60);
 
-/** Fills in the real Windows folder dialog and presses its button. */
-const chooseFolder = (title, folder) =>
-  until(
-    `the dialog "${title}"`,
-    () =>
-      powershell(`$ErrorActionPreference = 'Stop'
-        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-        $element = [System.Windows.Automation.AutomationElement]
-        $type = [System.Windows.Automation.ControlType]
-        function Find($parent, $kind, $property, $value) {
-          $parent.FindFirst('Descendants', (New-Object System.Windows.Automation.AndCondition(
-            (New-Object System.Windows.Automation.PropertyCondition($element::ControlTypeProperty, $kind)),
-            (New-Object System.Windows.Automation.PropertyCondition($property, $value)))))
-        }
-        $dialog = Find $element::RootElement $type::Window $element::NameProperty '${title}'
-        if ($dialog) {
-          $field = Find $dialog $type::Edit $element::AutomationIdProperty '1152'
-          $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('${folder.replaceAll("'", "''")}')
-          $button = Find $dialog $type::Button $element::NameProperty 'Select Folder'
-          $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-          'chosen'
-        }`) === 'chosen',
-    30,
-  );
-
+/** Uses the real Windows folder dialog: goes to the folder by typing its path, then presses "Select Folder". */
+const chooseFolder = async (title, folder) => {
+  const typed = folder.replaceAll(/[+^%~(){}[\]]/g, '{$&}').replaceAll("'", "''");
+  const inDialog = (action) =>
+    powershell(`Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+      $element = [System.Windows.Automation.AutomationElement]
+      $all = [System.Windows.Automation.Condition]::TrueCondition
+      $named = New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, '${title}')
+      $dialog = $element::RootElement.FindFirst('Descendants', $named)
+      if (-not $dialog) { 'closed'; exit }
+      $shell = New-Object -ComObject WScript.Shell
+      ${action}`);
+  await until(`the dialog "${title}"`, () => inDialog("'open'") === 'open', 30);
+  inDialog(`$dialog.SetFocus(); Start-Sleep -Milliseconds 400; $shell.SendKeys('${typed}{ENTER}'); Start-Sleep -Milliseconds 1200`);
+  const pressSelect = `$button = $dialog.FindAll('Descendants', $all) | Where-Object { $_.Current.Name -eq 'Select Folder' } | Select-Object -First 1
+      if ($button) { $button.SetFocus(); Start-Sleep -Milliseconds 200; $shell.SendKeys(' ') }
+      Start-Sleep -Milliseconds 800
+      'open'`;
+  await until('the dialog to close', () => inDialog(pressSelect) === 'closed', 20).catch((error) => {
+    console.error(inDialog("$dialog.FindAll('Descendants', $all) | ForEach-Object { \"$($_.Current.ControlType.ProgrammaticName) [$($_.Current.AutomationId)] $($_.Current.Name)\" } | Select-Object -First 90"));
+    throw error;
+  });
+};
 const heading = (page, name, timeout = 30_000) =>
   page.getByRole('heading', { level: 1, name }).waitFor({ timeout });
 
